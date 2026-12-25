@@ -200,8 +200,14 @@ impl Audio {
         for (idx, sound, volume) in &mut self.loops {
             let target = if enabled && playing { mix[*idx] } else { 0. };
             let tau = if *idx < 2 { 0.08 } else { 0.04 };
-            *volume += (target - *volume) * (1. - (-dt / tau).exp());
-            set_sound_volume(sound, *volume);
+            let mut next = *volume + (target - *volume) * (1. - (-dt / tau).exp());
+            if target == 0. && next < 0.001 {
+                next = 0.;
+            }
+            if (next - *volume).abs() > 0.0015 || (next == 0. && *volume != 0.) {
+                *volume = next;
+                set_sound_volume(sound, next);
+            }
         }
 
         // Survival sky armada audio:
@@ -235,8 +241,17 @@ impl Audio {
             } else {
                 0.42
             };
-            self.drill_close_vol += (close_target - self.drill_close_vol) * (1. - (-dt / tau).exp());
-            set_sound_volume(close, self.drill_close_vol);
+            let mut next = self.drill_close_vol
+                + (close_target - self.drill_close_vol) * (1. - (-dt / tau).exp());
+            if close_target == 0. && next < 0.001 {
+                next = 0.;
+            }
+            if (next - self.drill_close_vol).abs() > 0.0015
+                || (next == 0. && self.drill_close_vol != 0.)
+            {
+                self.drill_close_vol = next;
+                set_sound_volume(close, next);
+            }
         }
 
         if !active_survival {

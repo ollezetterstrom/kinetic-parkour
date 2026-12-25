@@ -132,6 +132,10 @@ fn config() -> Conf {
         window_width: 1280,
         window_height: 720,
         sample_count: 0,
+        platform: macroquad::miniquad::conf::Platform {
+            swap_interval: Some(1),
+            ..Default::default()
+        },
         ..Default::default()
     }
 }
@@ -162,6 +166,7 @@ async fn main() {
     let mut bot_playing = false;
     let mut demo_rec = ai::DemoRecorder::default();
     let mut run_seed = profile.seed;
+    let mut frame_start = std::time::Instant::now();
     loop {
         let dt = get_frame_time().min(0.1);
         let was_playing = playing;
@@ -454,6 +459,23 @@ async fn main() {
             input = Input::default();
             lag = 0.;
         }
+        // Keep fanless laptops cool: cap idle menus/pause at 30 FPS on all OSes,
+        // and cap active play at 60 FPS on macOS where miniquad forces swap_interval = 0.
+        let target_frame_secs = if !playing {
+            1. / 30.
+        } else if cfg!(target_os = "macos") {
+            1. / 60.
+        } else {
+            0.
+        };
+        if target_frame_secs > 0. {
+            let target = std::time::Duration::from_secs_f32(target_frame_secs);
+            let elapsed = frame_start.elapsed();
+            if elapsed < target {
+                std::thread::sleep(target - elapsed);
+            }
+        }
+        frame_start = std::time::Instant::now();
         next_frame().await;
     }
 }

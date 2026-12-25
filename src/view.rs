@@ -752,20 +752,22 @@ fn push_drone(
         bob,
     );
 
-    // Top red flashing alarm beacon & dark mounting collar
-    push_abox(
-        solid,
-        center + Vec3::Y * (1.65 * scale),
-        across,
-        dir,
-        vec3(2.0, 0.55, 2.0) * scale,
-        dark_steel,
-        gunmetal,
-        dark_steel,
-        0.,
-        phase,
-        bob,
-    );
+    // Top red flashing alarm beacon (skip dark collar on distant rings to cut vertex count).
+    if detailed {
+        push_abox(
+            solid,
+            center + Vec3::Y * (1.65 * scale),
+            across,
+            dir,
+            vec3(2.0, 0.55, 2.0) * scale,
+            dark_steel,
+            gunmetal,
+            dark_steel,
+            0.,
+            phase,
+            bob,
+        );
+    }
     push_abox(
         solid,
         center + Vec3::Y * (2.55 * scale),
@@ -787,7 +789,7 @@ fn push_drone(
         let spin = 7.5 + (phase * 3.7).sin().abs() * 3.5;
         let r_in = 1.6 * scale;
         let r_out = 5.4 * scale;
-        let teeth = if detailed { 12 } else { 8 };
+        let teeth = if detailed { 12 } else { 6 };
         let thick = Vec3::Y * (0.34 * scale);
         for i in 0..teeth {
             let a0 = (i as f32 / teeth as f32) * std::f32::consts::TAU;
@@ -823,7 +825,7 @@ fn push_drone(
         // Stepped conical steel drill bit
         let spin = -10.5 - (phase * 2.9).cos().abs() * 3.5;
         let hub = vec3(center.x, center.y - 1.5 * scale, center.z);
-        let tiers = if detailed { 4 } else { 3 };
+        let tiers = if detailed { 4 } else { 2 };
         let sides = if detailed { 6 } else { 4 };
         let total_h = 5.4 * scale;
         let step_h = total_h / tiers as f32;
@@ -869,11 +871,23 @@ fn push_drone(
     }
 }
 
-fn build_armada() -> (Vec<Mesh>, Vec<Mesh>) {
-    let mut solid = Vec::new();
-    let mut beams = Vec::new();
-    // Staggered concentric rings covering the full 360-degree sky dome.
-    // (count, radius_min, radius_max, base_y, y_spread, scale, detailed)
+const ARMADA_SECTORS: usize = 8;
+
+struct ArmadaSector {
+    solid: Vec<Mesh>,
+    beams: Vec<Mesh>,
+    center: Vec3,
+    radius: f32,
+}
+
+fn build_armada() -> Vec<ArmadaSector> {
+    let mut sector_solid: Vec<Vec<Mesh>> = (0..ARMADA_SECTORS).map(|_| Vec::new()).collect();
+    let mut sector_beams: Vec<Vec<Mesh>> = (0..ARMADA_SECTORS).map(|_| Vec::new()).collect();
+    let mut min_b = [vec3(f32::MAX, f32::MAX, f32::MAX); ARMADA_SECTORS];
+    let mut max_b = [vec3(f32::MIN, f32::MIN, f32::MIN); ARMADA_SECTORS];
+
+    // Staggered concentric rings covering the full 360-degree sky dome, bucketed into
+    // 8 angular sectors so off-screen drones and translucent beams are frustum-culled.
     let rings: [(usize, f32, f32, f32, f32, f32, bool); 5] = [
         (10, 34., 54., 16., 10., 1.40, true),
         (20, 74., 104., 14., 18., 1.25, true),
@@ -888,20 +902,55 @@ fn build_armada() -> (Vec<Mesh>, Vec<Mesh>) {
         for i in 0..count {
             let frac = i as f32 / count as f32;
             let phase = (idx as f32 * 0.618_034).fract();
-            let ang = frac * std::f32::consts::TAU
+            let ang = (frac * std::f32::consts::TAU
                 + ring_i as f32 * 0.37
-                + (phase - 0.5) * (std::f32::consts::TAU / count as f32) * 0.35;
+                + (phase - 0.5) * (std::f32::consts::TAU / count as f32) * 0.35)
+                .rem_euclid(std::f32::consts::TAU);
+            let sec = ((ang / std::f32::consts::TAU) * ARMADA_SECTORS as f32)
+                .floor() as usize
+                % ARMADA_SECTORS;
             let r = r_min + (r_max - r_min) * ((idx as f32 * 0.371_9).fract());
             let y = base_y + ((idx as f32 * 0.754_8).fract() - 0.35) * y_spread;
             let pos = vec3(ang.sin() * r, y, ang.cos() * r);
             // Orient drones slightly inward toward the center so beams/arms frame dramatically.
             let yaw = (-pos.x).atan2(-pos.z) + (phase - 0.5) * 0.45;
             let is_saw = (i + ring_i) % 2 == 0;
-            push_drone(&mut solid, &mut beams, pos, yaw, scale, is_saw, detailed, phase);
+            push_drone(
+                &mut sector_solid[sec],
+                &mut sector_beams[sec],
+                pos,
+                yaw,
+                scale,
+                is_saw,
+                detailed,
+                phase,
+            );
+            // Include drone arms, hover bob, and downward beam length in sector bounds.
+            let pad_xz = 10. * scale;
+            let beam_drop = (if detailed { 36. } else { 30. }) * scale;
+            let lo = pos - vec3(pad_xz, beam_drop, pad_xz);
+            let hi = pos + vec3(pad_xz, 6. * scale, pad_xz);
+            min_b[sec] = min_b[sec].min(lo);
+            max_b[sec] = max_b[sec].max(hi);
             idx += 1;
         }
     }
-    (solid, beams)
+    sector_solid
+        .into_iter()
+        .zip(sector_beams)
+        .enumerate()
+        .filter(|(_, (s, _))| !s.is_empty())
+        .map(|(sec, (solid, beams))| {
+            let center = (min_b[sec] + max_b[sec]) * 0.5;
+            let radius = (max_b[sec] - min_b[sec]).length() * 0.5;
+            ArmadaSector {
+                solid,
+                beams,
+                center,
+                radius,
+            }
+        })
+        .collect()
 }
 
 struct Frustum {
@@ -987,8 +1036,9 @@ pub struct Renderer {
     armada_mat: Option<Material>,
     beam_mat: Option<Material>,
     spires: Mesh,
-    armada_solid: Vec<Mesh>,
-    armada_beams: Vec<Mesh>,
+    armada: Vec<ArmadaSector>,
+    visible_sectors: Vec<usize>,
+    visible_decks: Vec<usize>,
     sky: Mesh,
     sky_size: (f32, f32),
     sky_survival: bool,
@@ -1107,7 +1157,7 @@ impl Renderer {
                 vec3(SKY_HORIZON.r, SKY_HORIZON.g, SKY_HORIZON.b),
             );
         }
-        let (armada_solid, armada_beams) = build_armada();
+        let armada = build_armada();
         Self {
             fog,
             tex_fog,
@@ -1115,8 +1165,9 @@ impl Renderer {
             armada_mat,
             beam_mat,
             spires: build_spires(),
-            armada_solid,
-            armada_beams,
+            armada,
+            visible_sectors: Vec::with_capacity(ARMADA_SECTORS),
+            visible_decks: Vec::with_capacity(128),
             sky: Mesh {
                 vertices: vec![
                     Vertex::new(0., 0., 0., 0., 0., SKY_TOP),
@@ -1290,7 +1341,8 @@ impl Renderer {
             mat.set_uniform("u_fog", vec2(render_dist * 0.42, render_dist * 0.96));
         }
 
-        // Survival sky armada: construction yellow/red saw & drill drones hovering above the erase.
+        // Survival sky armada: frustum-cull 8 angular sectors so off-screen drones
+        // and translucent beams skip the GPU completely (huge win on fanless laptops).
         if c.survival {
             let gap = cutoff.map_or(28., |y| y - camera.position.y);
             let urgency = ((36. - gap.max(0.)) / 36.).clamp(0., 1.);
@@ -1301,36 +1353,51 @@ impl Renderer {
                 (erase_y + 14.).clamp(camera.position.y + 8., camera.position.y + 52.)
             };
             let fleet_offset = vec3(camera.position.x, fleet_y, camera.position.z);
-            if let Some(mat) = &self.armada_mat {
-                gl_use_material(mat);
-                mat.set_uniform("u_offset", fleet_offset);
-                mat.set_uniform("u_cam", camera.position);
-                mat.set_uniform("u_fog", vec2(95., 385.));
-                mat.set_uniform("u_fog_color", horizon_vec);
-                mat.set_uniform("u_time", self.clock);
-                mat.set_uniform("u_urgency", urgency);
-                for chunk in &self.armada_solid {
-                    draw_mesh(chunk);
+            let armada_frustum = Frustum::from_camera(&camera, 410.);
+            self.visible_sectors.clear();
+            for (idx, sec) in self.armada.iter().enumerate() {
+                if armada_frustum.sees_sphere(fleet_offset + sec.center, sec.radius) {
+                    self.visible_sectors.push(idx);
                 }
             }
-            if let Some(mat) = &self.beam_mat {
-                gl_use_material(mat);
-                mat.set_uniform("u_offset", fleet_offset);
-                mat.set_uniform("u_cam", camera.position);
-                mat.set_uniform("u_fog", vec2(95., 365.));
-                mat.set_uniform("u_time", self.clock);
-                mat.set_uniform("u_urgency", urgency);
-                for chunk in &self.armada_beams {
-                    draw_mesh(chunk);
+            if !self.visible_sectors.is_empty() {
+                if let Some(mat) = &self.armada_mat {
+                    gl_use_material(mat);
+                    mat.set_uniform("u_offset", fleet_offset);
+                    mat.set_uniform("u_cam", camera.position);
+                    mat.set_uniform("u_fog", vec2(95., 385.));
+                    mat.set_uniform("u_fog_color", horizon_vec);
+                    mat.set_uniform("u_time", self.clock);
+                    mat.set_uniform("u_urgency", urgency);
+                    for &idx in &self.visible_sectors {
+                        for chunk in &self.armada[idx].solid {
+                            draw_mesh(chunk);
+                        }
+                    }
                 }
-            }
-            if let Some(mat) = &self.fog {
-                gl_use_material(mat);
+                if let Some(mat) = &self.beam_mat {
+                    gl_use_material(mat);
+                    mat.set_uniform("u_offset", fleet_offset);
+                    mat.set_uniform("u_cam", camera.position);
+                    mat.set_uniform("u_fog", vec2(95., 365.));
+                    mat.set_uniform("u_time", self.clock);
+                    mat.set_uniform("u_urgency", urgency);
+                    for &idx in &self.visible_sectors {
+                        for chunk in &self.armada[idx].beams {
+                            draw_mesh(chunk);
+                        }
+                    }
+                }
+                if let Some(mat) = &self.fog {
+                    gl_use_material(mat);
+                }
             }
         }
 
+        // Single-pass frustum culling: record visible deck indices once instead of twice.
+        self.visible_decks.clear();
         let mut drawn_tex = false;
-        for (d, cd) in c.decks.iter().zip(self.decks.iter()) {
+        for (idx, (d, cd)) in c.decks.iter().zip(self.decks.iter()).enumerate() {
             if cutoff.is_some_and(|y| deck_anchor_y(*d) > y) {
                 continue;
             }
@@ -1338,7 +1405,10 @@ impl Renderer {
                 continue;
             }
             draw_mesh(&cd.mesh);
-            drawn_tex |= cd.top_tex.is_some();
+            if cd.top_tex.is_some() {
+                drawn_tex = true;
+                self.visible_decks.push(idx);
+            }
         }
         if drawn_tex && let Some(mat) = &self.tex_fog {
             gl_use_material(mat);
@@ -1346,14 +1416,8 @@ impl Renderer {
             mat.set_uniform("u_cam", camera.position);
             mat.set_uniform("u_offset", Vec3::ZERO);
             mat.set_uniform("u_fog", vec2(render_dist * 0.42, render_dist * 0.96));
-            for (d, cd) in c.decks.iter().zip(self.decks.iter()) {
-                if cutoff.is_some_and(|y| deck_anchor_y(*d) > y) {
-                    continue;
-                }
-                if !frustum.sees_sphere(cd.center, cd.radius) {
-                    continue;
-                }
-                if let Some(top_mesh) = &cd.top_tex {
+            for &idx in &self.visible_decks {
+                if let Some(top_mesh) = &self.decks[idx].top_tex {
                     draw_mesh(top_mesh);
                 }
             }
@@ -1527,28 +1591,31 @@ fn horizon_and_strafe_stay_aligned() {
 
 #[test]
 fn armada_fits_macroquad_drawcall_limits() {
-    let (solid, beams) = build_armada();
-    assert!(!solid.is_empty() && !beams.is_empty());
-    let mut sv = 0usize;
-    let mut si = 0usize;
-    for m in &solid {
-        assert!(m.vertices.len() <= ARMADA_CHUNK_VERTS);
-        assert!(m.indices.len() <= ARMADA_CHUNK_INDICES);
-        sv += m.vertices.len();
-        si += m.indices.len();
-    }
-    let mut bv = 0usize;
-    let mut bi = 0usize;
-    for m in &beams {
-        assert!(m.vertices.len() <= ARMADA_CHUNK_VERTS);
-        assert!(m.indices.len() <= ARMADA_CHUNK_INDICES);
-        bv += m.vertices.len();
-        bi += m.indices.len();
+    let sectors = build_armada();
+    assert!(!sectors.is_empty() && sectors.len() <= ARMADA_SECTORS);
+    let (mut s_chunks, mut b_chunks, mut sv, mut si, mut bv, mut bi) = (0, 0, 0, 0, 0, 0);
+    for sec in &sectors {
+        assert!(sec.radius > 0.);
+        for m in &sec.solid {
+            assert!(m.vertices.len() <= ARMADA_CHUNK_VERTS);
+            assert!(m.indices.len() <= ARMADA_CHUNK_INDICES);
+            s_chunks += 1;
+            sv += m.vertices.len();
+            si += m.indices.len();
+        }
+        for m in &sec.beams {
+            assert!(m.vertices.len() <= ARMADA_CHUNK_VERTS);
+            assert!(m.indices.len() <= ARMADA_CHUNK_INDICES);
+            b_chunks += 1;
+            bv += m.vertices.len();
+            bi += m.indices.len();
+        }
     }
     println!(
-        "armada chunks: solid={} ({sv}v/{si}i), beams={} ({bv}v/{bi}i)",
-        solid.len(),
-        beams.len()
+        "armada sectors={} | solid={} chunks ({sv}v/{si}i), beams={} chunks ({bv}v/{bi}i)",
+        sectors.len(),
+        s_chunks,
+        b_chunks
     );
 }
 
