@@ -1,0 +1,8 @@
+/target
+/__pycache__
+*.log
+*.tmp
+demos*.jsonl
+brain_*.json
+rustmix-output.txt
+src/*.mp3

@@ -1,0 +1,2162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>KINETIC — Physics Speedrun Parkour</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23070d19'/%3E%3Cpath d='M7 24L16 6l9 18-9-5z' fill='%2338bdf8'/%3E%3C/svg%3E">
+  <style>
+    :root {
+      --bg: #070d19;
+      --panel: rgba(9, 15, 29, 0.80);
+      --border: rgba(255, 255, 255, 0.13);
+      --cyan: #38bdf8;
+      --teal: #2dd4bf;
+      --amber: #fbbf24;
+      --emerald: #34d399;
+      --orange: #fb923c;
+      --red: #f87171;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+    }
+
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+      background: var(--bg); color: var(--text);
+      font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    }
+    .mono {
+      font-family: ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+    .hidden { display: none !important; }
+
+    #game-canvas, #speed-lines-canvas {
+      position: fixed; inset: 0; width: 100%; height: 100%; display: block;
+    }
+    #game-canvas { z-index: 1; }
+    #speed-lines-canvas { z-index: 2; pointer-events: none; }
+
+    .glass {
+      background: var(--panel);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--border);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+    }
+
+    /* Loading & Error */
+    #loading-screen {
+      position: fixed; inset: 0; z-index: 100;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      padding: 24px; background: radial-gradient(circle at top, #172554, #070d19 72%);
+    }
+    .brand {
+      font-size: clamp(2.6rem, 6vw, 4.2rem);
+      font-weight: 900; letter-spacing: -0.05em; line-height: 1; margin: 0;
+      background: linear-gradient(120deg, #38bdf8, #f8fafc 48%, #fbbf24);
+      -webkit-background-clip: text; background-clip: text; color: transparent;
+    }
+    .sub-tag {
+      margin: 10px 0 26px; font-size: 12px; letter-spacing: 0.2em;
+      text-transform: uppercase; color: var(--muted);
+    }
+    .spinner {
+      width: 42px; height: 42px; border-radius: 50%;
+      border: 3px solid rgba(255, 255, 255, 0.14);
+      border-top-color: var(--cyan);
+      animation: spin 0.72s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    #loading-status { margin-top: 14px; font-size: 12px; color: var(--muted); }
+    #error-box {
+      max-width: 520px; width: 100%; margin-top: 20px; padding: 18px 20px;
+      border-radius: 14px; background: rgba(69, 10, 10, 0.9);
+      border: 1px solid rgba(248, 113, 113, 0.45); color: #fecaca; text-align: center;
+    }
+    #error-box h3 { margin: 0 0 8px; font-size: 15px; color: #fff; }
+    #error-msg { margin: 0 0 14px; font-size: 12px; line-height: 1.45; word-break: break-word; }
+
+    /* Buttons */
+    .btn {
+      border: none; cursor: pointer; font-family: inherit; font-weight: 800;
+      border-radius: 12px; padding: 11px 20px; font-size: 13px; letter-spacing: 0.04em;
+      transition: transform 0.12s ease, filter 0.12s ease;
+    }
+    .btn:hover { filter: brightness(1.08); transform: translateY(-1px); }
+    .btn:active { transform: translateY(0) scale(0.98); }
+    .btn-primary {
+      background: linear-gradient(135deg, #38bdf8, #0ea5e9);
+      color: #082f49; box-shadow: 0 10px 26px rgba(56, 189, 248, 0.34);
+    }
+    .btn-secondary {
+      background: rgba(255, 255, 255, 0.10); color: var(--text);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+    }
+    .btn-danger {
+      background: rgba(248, 113, 113, 0.16); color: #fca5a5;
+      border: 1px solid rgba(248, 113, 113, 0.34);
+    }
+    .btn-sm { padding: 7px 12px; font-size: 11px; border-radius: 9px; }
+
+    /* HUD */
+    #hud { position: fixed; inset: 0; z-index: 20; pointer-events: none; }
+
+    #crosshair-wrap {
+      position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
+      display: flex; flex-direction: column; align-items: center; gap: 8px;
+    }
+    #crosshair {
+      width: 24px; height: 24px; border-radius: 50%;
+      border: 1.5px solid rgba(255, 255, 255, 0.48);
+      display: flex; align-items: center; justify-content: center;
+      transition: transform 0.08s ease, border-color 0.08s ease, box-shadow 0.08s ease;
+    }
+    #crosshair-dot {
+      width: 5px; height: 5px; border-radius: 50%; background: #fff;
+      box-shadow: 0 0 8px rgba(0, 0, 0, 0.75);
+      transition: background 0.08s ease;
+    }
+    #align-bar-wrap {
+      width: 96px; opacity: 0; transition: opacity 0.12s ease;
+      display: flex; flex-direction: column; align-items: center; gap: 3px;
+    }
+    #align-bar-wrap.show { opacity: 1; }
+    #align-track {
+      width: 100%; height: 5px; border-radius: 999px;
+      background: rgba(15, 23, 42, 0.72); border: 1px solid rgba(255,255,255,0.18);
+      overflow: hidden;
+    }
+    #align-fill {
+      height: 100%; width: 0%; border-radius: 999px;
+      background: #94a3b8; transition: width 0.05s linear, background 0.08s ease;
+    }
+    #align-label {
+      font-size: 9px; font-weight: 800; letter-spacing: 0.1em;
+      text-transform: uppercase; text-shadow: 0 1px 6px rgba(0,0,0,0.85);
+      color: #cbd5e1;
+    }
+
+    #hud-top-left {
+      position: fixed; top: 16px; left: 16px;
+      padding: 10px 14px; border-radius: 12px;
+      display: flex; flex-direction: column; gap: 2px;
+    }
+    #hud-map-name { font-size: 13px; font-weight: 800; letter-spacing: 0.03em; }
+    #hud-map-pb { font-size: 11px; color: var(--muted); }
+    #hud-map-medals { font-size: 10px; color: #fcd34d; opacity: 0.9; }
+
+    #hud-top-center {
+      position: fixed; top: 14px; left: 50%; transform: translateX(-50%);
+      display: flex; flex-direction: column; align-items: center; gap: 6px;
+    }
+    #hud-timer-box {
+      padding: 8px 20px; border-radius: 16px;
+      display: flex; align-items: baseline; gap: 10px;
+    }
+    #hud-timer { font-size: clamp(1.5rem, 3vw, 2.05rem); font-weight: 800; line-height: 1; }
+    #hud-split-delta { font-size: 12px; font-weight: 800; }
+    #hud-checkpoint-toast {
+      font-size: 11px; font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase;
+      color: var(--amber); opacity: 0; transition: opacity 0.2s ease;
+      text-shadow: 0 2px 8px rgba(0, 0, 0, 0.7);
+    }
+
+    #hud-top-right {
+      position: fixed; top: 16px; right: 16px;
+      display: flex; gap: 8px; pointer-events: auto;
+    }
+    .icon-btn {
+      width: 36px; height: 36px; border-radius: 10px;
+      display: flex; align-items: center; justify-content: center;
+      color: var(--text); font-size: 12px; font-weight: 800; cursor: pointer;
+    }
+    .icon-btn:hover { background: rgba(255, 255, 255, 0.16); }
+
+    #callout-layer {
+      position: fixed; left: 50%; bottom: 132px; width: 100%; pointer-events: none;
+    }
+    .callout {
+      position: absolute; left: 50%; transform: translateX(-50%);
+      font-size: 14px; font-weight: 900; letter-spacing: 0.08em; white-space: nowrap;
+      padding: 4px 12px; border-radius: 999px;
+      background: rgba(7, 13, 25, 0.72); border: 1px solid rgba(255,255,255,0.12);
+      text-shadow: 0 2px 10px rgba(0, 0, 0, 0.85);
+      animation: calloutPop 1.05s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+    @keyframes calloutPop {
+      0% { opacity: 0; transform: translate(-50%, 10px) scale(0.92); }
+      15% { opacity: 1; transform: translate(-50%, 0) scale(1.04); }
+      72% { opacity: 1; transform: translate(-50%, -14px) scale(1); }
+      100% { opacity: 0; transform: translate(-50%, -26px) scale(0.96); }
+    }
+
+    #hud-bottom-center {
+      position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
+    }
+    #speed-card {
+      min-width: 210px; padding: 10px 20px; border-radius: 16px;
+      display: flex; flex-direction: column; align-items: center;
+    }
+    #speed-row { display: flex; align-items: baseline; gap: 6px; }
+    #hud-speed { font-size: 2.2rem; font-weight: 900; line-height: 1; }
+    .speed-unit { font-size: 11px; font-weight: 800; color: var(--cyan); text-transform: uppercase; letter-spacing: 0.08em; }
+    #speed-bar-wrap {
+      position: relative; width: 166px; height: 6px; border-radius: 999px;
+      background: rgba(255, 255, 255, 0.12); margin-top: 8px; overflow: hidden;
+    }
+    #hud-speed-bar {
+      height: 100%; width: 0%; border-radius: 999px;
+      background: linear-gradient(90deg, #38bdf8, #2dd4bf 55%, #fbbf24);
+    }
+    #hud-peak-marker {
+      position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; left: 0%;
+    }
+    #speed-meta {
+      width: 166px; display: flex; justify-content: space-between;
+      margin-top: 5px; font-size: 10px; color: var(--muted); font-weight: 800;
+    }
+    #hud-state-badge { letter-spacing: 0.07em; text-transform: uppercase; color: #e2e8f0; }
+
+    #hud-keys {
+      position: fixed; bottom: 18px; left: 18px;
+      display: flex; flex-direction: column; gap: 5px;
+    }
+    .key-row { display: flex; gap: 5px; }
+    .key-row.center { padding-left: 35px; }
+    .key-cap {
+      min-width: 30px; height: 28px; padding: 0 7px; border-radius: 7px;
+      background: rgba(9, 15, 29, 0.72); border: 1px solid rgba(255, 255, 255, 0.14);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 10px; font-weight: 800; color: #cbd5e1;
+      transition: all 0.06s ease;
+    }
+    .key-cap.active {
+      background: var(--cyan); color: #082f49; border-color: #bae6fd;
+      box-shadow: 0 0 12px rgba(56, 189, 248, 0.65); transform: translateY(1px);
+    }
+    #drag-hint {
+      position: fixed; bottom: 112px; left: 50%; transform: translateX(-50%);
+      padding: 6px 14px; border-radius: 999px; font-size: 11px; color: #bae6fd;
+    }
+
+    /* Overlays */
+    .overlay {
+      position: fixed; inset: 0; z-index: 40;
+      display: flex; align-items: center; justify-content: center;
+      padding: 18px; background: rgba(2, 6, 23, 0.64);
+      backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    }
+    .modal {
+      width: 100%; max-width: 880px; max-height: 92vh; overflow-y: auto;
+      border-radius: 24px; padding: 26px 28px;
+    }
+    .modal-header {
+      display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between;
+      gap: 12px; margin-bottom: 18px;
+    }
+    .modal-sub { font-size: 12px; color: var(--muted); margin-top: 4px; }
+    .tabs { display: flex; gap: 8px; }
+    .tab-btn {
+      padding: 8px 14px; border-radius: 10px; font-size: 12px; font-weight: 800;
+      border: 1px solid rgba(255, 255, 255, 0.12); background: rgba(255, 255, 255, 0.05);
+      color: #cbd5e1; cursor: pointer;
+    }
+    .tab-btn.active {
+      background: rgba(56, 189, 248, 0.18); border-color: rgba(56, 189, 248, 0.5); color: #7dd3fc;
+    }
+
+    #map-grid {
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px; margin-bottom: 16px;
+    }
+    @media (max-width: 640px) {
+      #map-grid { grid-template-columns: 1fr; }
+      #hud-keys { display: none !important; }
+    }
+    .map-card {
+      text-align: left; padding: 15px 16px; border-radius: 16px;
+      background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.10);
+      cursor: pointer; color: var(--text); font-family: inherit;
+      transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+    }
+    .map-card:hover { transform: translateY(-2px); border-color: rgba(56, 189, 248, 0.55); }
+    .map-card.selected {
+      background: rgba(56, 189, 248, 0.14); border-color: var(--cyan);
+      box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.35), 0 12px 26px -12px rgba(56, 189, 248, 0.45);
+    }
+    .map-card-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .map-title { font-size: 14px; font-weight: 800; }
+    .map-desc { font-size: 11px; color: var(--muted); margin: 5px 0 11px; }
+    .map-meta { display: flex; justify-content: space-between; align-items: center; font-size: 11px; }
+
+    .badge {
+      padding: 3px 8px; border-radius: 999px; font-size: 10px; font-weight: 900;
+      letter-spacing: 0.06em; text-transform: uppercase; border: 1px solid transparent;
+    }
+    .badge-gold { background: rgba(251, 191, 36, 0.18); color: #fcd34d; border-color: rgba(251, 191, 36, 0.45); }
+    .badge-silver { background: rgba(203, 213, 225, 0.18); color: #e2e8f0; border-color: rgba(203, 213, 225, 0.45); }
+    .badge-bronze { background: rgba(251, 146, 60, 0.18); color: #fdba74; border-color: rgba(251, 146, 60, 0.45); }
+    .badge-clear { background: rgba(56, 189, 248, 0.18); color: #7dd3fc; border-color: rgba(56, 189, 248, 0.45); }
+    .badge-none { color: #64748b; font-size: 10px; font-weight: 800; }
+
+    .controls-strip {
+      display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px; margin-bottom: 16px;
+    }
+    @media (max-width: 680px) { .controls-strip { grid-template-columns: 1fr; } }
+    .ctrl-pill {
+      padding: 9px 11px; border-radius: 10px; font-size: 11px; line-height: 1.35;
+      background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .ctrl-pill strong { color: var(--cyan); }
+
+    .modal-footer {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+    }
+    .tip { font-size: 12px; color: var(--muted); max-width: 540px; line-height: 1.4; }
+    .tip strong { color: #fde68a; }
+
+    .settings-grid {
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 18px;
+    }
+    @media (max-width: 640px) { .settings-grid { grid-template-columns: 1fr; } }
+    .setting-card {
+      padding: 15px 16px; border-radius: 14px;
+      background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.10);
+    }
+    .setting-row { display: flex; justify-content: space-between; align-items: center; font-size: 12px; font-weight: 700; margin-bottom: 10px; }
+    input[type="range"] {
+      -webkit-appearance: none; appearance: none; width: 100%; height: 6px;
+      border-radius: 999px; background: rgba(255, 255, 255, 0.18); outline: none;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none; appearance: none; width: 16px; height: 16px;
+      border-radius: 50%; background: var(--cyan); border: 2px solid #fff; cursor: pointer;
+    }
+    .toggle-card { display: flex; justify-content: space-between; align-items: center; cursor: pointer; margin: 0; }
+    .toggle-card input { width: 18px; height: 18px; accent-color: var(--cyan); cursor: pointer; }
+
+    .finish-modal { max-width: 430px; text-align: center; padding: 28px; }
+    #finish-map-label {
+      display: inline-block; padding: 4px 12px; border-radius: 999px;
+      background: rgba(255, 255, 255, 0.08); font-size: 11px; font-weight: 800;
+      letter-spacing: 0.12em; text-transform: uppercase; margin-bottom: 10px;
+    }
+    #finish-new-pb { font-size: 12px; font-weight: 900; letter-spacing: 0.14em; color: var(--emerald); margin-bottom: 6px; }
+    #finish-time { font-size: 3rem; font-weight: 900; line-height: 1.05; margin-bottom: 10px; }
+    .finish-badges { display: flex; justify-content: center; align-items: center; gap: 10px; margin-bottom: 18px; }
+    .finish-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 20px; text-align: left; }
+    .stat-box {
+      padding: 12px 14px; border-radius: 12px;
+      background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.10);
+    }
+    .stat-label { font-size: 10px; color: var(--muted); text-transform: uppercase; font-weight: 800; }
+    .stat-val { font-size: 17px; font-weight: 800; margin-top: 2px; }
+    .finish-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+    .finish-actions .btn { flex: 1; min-width: 110px; }
+  </style>
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+  <canvas id="speed-lines-canvas"></canvas>
+
+  <div id="loading-screen">
+    <h1 class="brand">KINETIC</h1>
+    <p class="sub-tag">Pure Physics Speedrun Parkour</p>
+    <div id="loading-spinner" class="spinner"></div>
+    <p id="loading-status" class="mono">Initializing engine...</p>
+    <div id="error-box" class="hidden">
+      <h3>Engine Initialization Error</h3>
+      <p id="error-msg"></p>
+      <button class="btn btn-danger btn-sm" onclick="location.reload()">Reload</button>
+    </div>
+  </div>
+
+  <div id="hud" class="hidden">
+    <div id="crosshair-wrap">
+      <div id="crosshair"><div id="crosshair-dot"></div></div>
+      <div id="align-bar-wrap">
+        <div id="align-track"><div id="align-fill"></div></div>
+        <div id="align-label" class="mono">0%</div>
+      </div>
+    </div>
+
+    <div id="hud-top-left" class="glass">
+      <div id="hud-map-name">01: SLIPWAY</div>
+      <div id="hud-map-pb" class="mono">PB: --:--.---</div>
+      <div id="hud-map-medals" class="mono">G 10.0s · S 14.0s · B 19.0s</div>
+    </div>
+
+    <div id="hud-top-center">
+      <div id="hud-timer-box" class="glass">
+        <span id="hud-timer" class="mono">00:00.000</span>
+        <span id="hud-split-delta" class="mono hidden"></span>
+      </div>
+      <div id="hud-checkpoint-toast">Checkpoint Saved</div>
+    </div>
+
+    <div id="hud-top-right">
+      <button id="btn-mute" class="glass icon-btn" title="Mute (M)">🔊</button>
+      <button id="btn-restart" class="glass icon-btn" title="Restart (R)">R</button>
+      <button id="btn-menu" class="glass icon-btn" title="Menu (ESC)">☰</button>
+    </div>
+
+    <div id="callout-layer"></div>
+
+    <div id="hud-bottom-center">
+      <div id="speed-card" class="glass">
+        <div id="speed-row">
+          <span id="hud-speed" class="mono">0.0</span>
+          <span class="speed-unit">m/s</span>
+        </div>
+        <div id="speed-bar-wrap">
+          <div id="hud-speed-bar"></div>
+          <div id="hud-peak-marker"></div>
+        </div>
+        <div id="speed-meta" class="mono">
+          <span id="hud-state-badge">GROUND</span>
+          <span>PEAK <span id="hud-peak-speed" style="color:#fff">0.0</span></span>
+        </div>
+      </div>
+    </div>
+
+    <div id="hud-keys">
+      <div class="key-row center"><div id="key-w" class="key-cap">W</div></div>
+      <div class="key-row">
+        <div id="key-a" class="key-cap">A</div>
+        <div id="key-s" class="key-cap">S</div>
+        <div id="key-d" class="key-cap">D</div>
+      </div>
+      <div class="key-row">
+        <div id="key-shift" class="key-cap">SHFT</div>
+        <div id="key-space" class="key-cap">SPC</div>
+      </div>
+    </div>
+
+    <div id="drag-hint" class="glass hidden">Pointer Lock unavailable — drag mouse or use Q / E to look</div>
+  </div>
+
+  <div id="menu-overlay" class="overlay hidden">
+    <div class="modal glass">
+      <div class="modal-header">
+        <div>
+          <h2 class="brand" style="font-size:2.6rem">KINETIC</h2>
+          <div class="modal-sub">120Hz Rapier3D physics • Slope-aligned sliding • Coyote-time platformer jumps</div>
+        </div>
+        <div class="tabs">
+          <button id="tab-maps" class="tab-btn active">Courses</button>
+          <button id="tab-settings" class="tab-btn">Settings</button>
+        </div>
+      </div>
+
+      <div id="panel-maps">
+        <div id="map-grid"></div>
+        <div class="controls-strip">
+          <div class="ctrl-pill"><strong>WASD</strong> Move & air-strafe</div>
+          <div class="ctrl-pill"><strong>SHIFT</strong> Slide (Downhill + Time on Land!)</div>
+          <div class="ctrl-pill"><strong>SPACE</strong> Jump (Hold High / Coyote Time!)</div>
+          <div class="ctrl-pill"><strong>R</strong> Instant Restart</div>
+          <div class="ctrl-pill"><strong>1–4</strong> Switch Course</div>
+          <div class="ctrl-pill"><strong>M</strong> Mute Audio</div>
+        </div>
+        <div class="modal-footer">
+          <div class="tip">Aim directly down the <strong>glowing chevrons</strong> and tap <strong>SHIFT</strong> right as you land (within 140ms) for a <strong>PERFECT LAND-SLIDE!</strong> Sliding on flat ground or off-angle brakes you.</div>
+          <button id="btn-play" class="btn btn-primary">PLAY</button>
+        </div>
+      </div>
+
+      <div id="panel-settings" class="hidden">
+        <div class="settings-grid">
+          <div class="setting-card">
+            <div class="setting-row"><span>Mouse Sensitivity</span><span id="val-sens" class="mono" style="color:var(--cyan)">1.00x</span></div>
+            <input id="set-sens" type="range" min="0.3" max="2.5" step="0.05" value="1.0" />
+          </div>
+          <div class="setting-card">
+            <div class="setting-row"><span>Base FOV</span><span id="val-fov" class="mono" style="color:var(--cyan)">78°</span></div>
+            <input id="set-fov" type="range" min="68" max="102" step="1" value="78" />
+          </div>
+          <label class="setting-card toggle-card">
+            <div>
+              <div style="font-size:12px;font-weight:700">Ghost Replay Runner</div>
+              <div style="font-size:11px;color:var(--muted)">Show personal-best holographic runner</div>
+            </div>
+            <input id="set-ghost" type="checkbox" checked />
+          </label>
+          <label class="setting-card toggle-card">
+            <div>
+              <div style="font-size:12px;font-weight:700">Key Visualizer</div>
+              <div style="font-size:11px;color:var(--muted)">Display live W/A/S/D, SHFT, SPC keys</div>
+            </div>
+            <input id="set-keys" type="checkbox" checked />
+          </label>
+        </div>
+        <div class="modal-footer">
+          <button id="btn-clear-times" class="btn btn-danger btn-sm">Clear Saved PBs & Ghosts</button>
+          <button id="btn-settings-play" class="btn btn-primary">BACK TO RUN</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="finish-overlay" class="overlay hidden">
+    <div class="modal finish-modal glass">
+      <div id="finish-map-label">01: SLIPWAY</div>
+      <div id="finish-new-pb" class="hidden">★ NEW PERSONAL BEST ★</div>
+      <div id="finish-time" class="mono">00:00.000</div>
+      <div class="finish-badges">
+        <span id="finish-medal" class="badge badge-gold">GOLD</span>
+        <span id="finish-delta" class="mono" style="font-size:12px;font-weight:800"></span>
+      </div>
+      <div class="finish-stats">
+        <div class="stat-box">
+          <div class="stat-label">Peak Speed</div>
+          <div id="finish-peak" class="stat-val mono" style="color:var(--cyan)">0.0 m/s</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Personal Best</div>
+          <div id="finish-pb" class="stat-val mono">--:--.---</div>
+        </div>
+      </div>
+      <div class="finish-actions">
+        <button id="btn-finish-retry" class="btn btn-secondary">RETRY (R)</button>
+        <button id="btn-finish-next" class="btn btn-primary">NEXT (ENTER)</button>
+        <button id="btn-finish-menu" class="btn btn-secondary">MENU</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
+    import RAPIER from 'https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.14.0/+esm';
+
+    // =========================================================================
+    // 1. SAFE ERROR & STORAGE
+    // =========================================================================
+    const loadingScreen = document.getElementById('loading-screen');
+    const loadingStatus = document.getElementById('loading-status');
+    const loadingSpinner = document.getElementById('loading-spinner');
+    const errorBox = document.getElementById('error-box');
+    const errorMsg = document.getElementById('error-msg');
+
+    function showError(err) {
+      console.error('[KINETIC]', err);
+      loadingScreen.classList.remove('hidden');
+      loadingSpinner.classList.add('hidden');
+      loadingStatus.classList.add('hidden');
+      errorBox.classList.remove('hidden');
+      errorMsg.textContent = err && err.message ? err.message : String(err);
+    }
+
+    const STORAGE_RECORDS = 'kinetic_records_v3';
+    const STORAGE_SETTINGS = 'kinetic_settings_v3';
+    const defaultSettings = { sensitivity: 1.0, baseFov: 78, showGhost: true, showKeys: true, muted: false };
+
+    function loadJSON(key, fallback) {
+      try {
+        const raw = localStorage.getItem(key);
+        return raw ? JSON.parse(raw) : fallback;
+      } catch (_) {
+        return fallback;
+      }
+    }
+    function saveJSON(key, val) {
+      try { localStorage.setItem(key, JSON.stringify(val)); } catch (_) {}
+    }
+
+    const settings = { ...defaultSettings, ...loadJSON(STORAGE_SETTINGS, {}) };
+    let records = loadJSON(STORAGE_RECORDS, {});
+
+    function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
+
+    // =========================================================================
+    // 2. PHYSICS CONSTANTS
+    // =========================================================================
+    const FIXED_DT = 1 / 120;
+    const MAX_FRAME_DT = 0.05;
+    const FEET_RADIUS = 0.45;
+    const HEAD_RADIUS = 0.42;
+    const HEAD_LOCAL_Y = 0.85;
+    const STAND_EYE_Y = 1.12;
+    const SLIDE_EYE_Y = 0.60;
+
+    const GRAVITY = 25.0;
+    const JUMP_VEL = 13.0;           // ~3.38m peak height on full hold
+    const COYOTE_TIME = 0.18;        // 180ms grace after leaving a platform
+    const JUMP_BUFFER = 0.18;        // 180ms pre-land jump buffer
+    const PERFECT_WINDOW = 0.14;     // 140ms timed Shift landing bonus window
+    const RUN_SPEED = 10.0;          // Base straight run speed (diagonal => ~14.14 m/s)
+    const FLAT_SLIDE_DRAG = 0.35;    // Gentle momentum-conserving linear bleed on flats
+    // =========================================================================
+    // 3. WEB AUDIO SYNTHESIZER
+    // =========================================================================
+    class KineticAudio {
+      constructor() {
+        this.ctx = null;
+        this.windGain = null;
+        this.windFilter = null;
+        this.slideGain = null;
+        this.slideFilter = null;
+        this.ready = false;
+      }
+      init() {
+        if (this.ready) return;
+        try {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (!AC) return;
+          this.ctx = new AC();
+          const len = this.ctx.sampleRate * 2;
+          const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+          const data = buf.getChannelData(0);
+          for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+
+          const wind = this.ctx.createBufferSource();
+          wind.buffer = buf; wind.loop = true;
+          this.windFilter = this.ctx.createBiquadFilter();
+          this.windFilter.type = 'bandpass'; this.windFilter.frequency.value = 300; this.windFilter.Q.value = 0.7;
+          this.windGain = this.ctx.createGain(); this.windGain.gain.value = 0;
+          wind.connect(this.windFilter).connect(this.windGain).connect(this.ctx.destination);
+          wind.start();
+
+          const slide = this.ctx.createBufferSource();
+          slide.buffer = buf; slide.loop = true;
+          this.slideFilter = this.ctx.createBiquadFilter();
+          this.slideFilter.type = 'bandpass'; this.slideFilter.frequency.value = 500; this.slideFilter.Q.value = 1.8;
+          this.slideGain = this.ctx.createGain(); this.slideGain.gain.value = 0;
+          slide.connect(this.slideFilter).connect(this.slideGain).connect(this.ctx.destination);
+          slide.start();
+
+          this.ready = true;
+        } catch (_) {
+          this.ready = false;
+        }
+      }
+      resume() {
+        if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+      }
+      updateLoops(speed, sliding, aligned, alignScore, grounded, active) {
+        if (!this.ready || !this.ctx) return;
+        const now = this.ctx.currentTime;
+        const off = settings.muted || !active;
+        const wTarget = off ? 0 : Math.min(0.15, Math.max(0, (speed - 8) / 36) * 0.15);
+        this.windGain.gain.setTargetAtTime(wTarget, now, 0.08);
+        this.windFilter.frequency.setTargetAtTime(250 + Math.min(1800, speed * 34), now, 0.08);
+
+        if (off || !sliding || !grounded || speed < 1.5) {
+          this.slideGain.gain.setTargetAtTime(0, now, 0.05);
+        } else if (aligned) {
+          this.slideGain.gain.setTargetAtTime(Math.min(0.16, (speed / 28) * 0.14), now, 0.04);
+          this.slideFilter.frequency.setTargetAtTime(520 + alignScore * 950 + speed * 16, now, 0.04);
+          this.slideFilter.Q.setTargetAtTime(2.0, now, 0.04);
+        } else {
+          // Dull flat/off-angle braking scrape
+          this.slideGain.gain.setTargetAtTime(Math.min(0.14, (speed / 18) * 0.12), now, 0.04);
+          this.slideFilter.frequency.setTargetAtTime(210 + speed * 8, now, 0.04);
+          this.slideFilter.Q.setTargetAtTime(0.7, now, 0.04);
+        }
+      }
+      tone(type, f1, f2, dur, vol, delay = 0) {
+        if (!this.ready || !this.ctx || settings.muted) return;
+        const now = this.ctx.currentTime + delay;
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(f1, now);
+        osc.frequency.exponentialRampToValueAtTime(f2, now + dur);
+        g.gain.setValueAtTime(vol, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + dur + 0.02);
+        osc.connect(g).connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + dur + 0.03);
+      }
+      playJump() { this.tone('sine', 160, 310, 0.10, 0.13); }
+      playCoyote() { this.tone('triangle', 520, 740, 0.09, 0.09); }
+      playVault() { this.tone('triangle', 340, 880, 0.15, 0.13); }
+      playWallKick() { this.tone('triangle', 260, 620, 0.11, 0.14); }
+      playPerfectSlide() {
+        this.tone('triangle', 523.25, 783.99, 0.18, 0.13, 0);
+        this.tone('sine', 1046.5, 1318.5, 0.22, 0.10, 0.03);
+        this.tone('sawtooth', 160, 90, 0.14, 0.08, 0);
+      }
+      playCheckpoint() {
+        this.tone('sine', 587.3, 587.3, 0.16, 0.09, 0);
+        this.tone('sine', 880, 880, 0.22, 0.09, 0.07);
+      }
+      playFinish() {
+        [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => this.tone('triangle', f, f, 0.36, 0.10, i * 0.08));
+      }
+      playStep() { this.tone('sine', 95, 58, 0.04, 0.05); }
+    }
+    const audio = new KineticAudio();
+
+    // =========================================================================
+    // 4. PROCEDURAL TEXTURES (EXACT +Z DOWNHILL CHEVRONS FOR SLOPES)
+    // =========================================================================
+    function createGridTex(bg, line) {
+      const c = document.createElement('canvas');
+      c.width = 256; c.height = 256;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = bg; ctx.fillRect(0, 0, 256, 256);
+      ctx.strokeStyle = line; ctx.lineWidth = 3;
+      for (let i = 0; i <= 256; i += 64) {
+        ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 256); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(256, i); ctx.stroke();
+      }
+      ctx.lineWidth = 1.5; ctx.globalAlpha = 0.3;
+      for (let i = 32; i < 256; i += 64) {
+        ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 256); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(256, i); ctx.stroke();
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping;
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 4;
+      return tex;
+    }
+
+    // For a BoxGeometry top face (+Y), UV v=1 maps to local -Z and v=0 maps to local +Z.
+    // Canvas y increases downward, so canvas y=256 is UV v=0 (local +Z, downhill!).
+    // Therefore chevrons pointing DOWN on canvas point strictly along local +Z downhill.
+    function createSlopeChevronTex(steepDeg) {
+      const c = document.createElement('canvas');
+      c.width = 256; c.height = 256;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(0, 0, 256, 256);
+
+      // Subtle guide grid
+      ctx.strokeStyle = 'rgba(56,189,248,0.22)';
+      ctx.lineWidth = 2;
+      for (let i = 0; i <= 256; i += 64) {
+        ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 256); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(256, i); ctx.stroke();
+      }
+
+      // Crisp side rails
+      ctx.fillStyle = 'rgba(56,189,248,0.35)';
+      ctx.fillRect(0, 0, 10, 256);
+      ctx.fillRect(246, 0, 10, 256);
+
+      const accent = steepDeg >= 24 ? '#fbbf24' : (steepDeg >= 19 ? '#38bdf8' : '#e2e8f0');
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+
+      // Downward-pointing chevrons => local +Z (downhill!)
+      for (let y = 32; y < 256; y += 64) {
+        ctx.strokeStyle = accent;
+        ctx.lineWidth = 13;
+        ctx.beginPath();
+        ctx.moveTo(34, y - 16);
+        ctx.lineTo(128, y + 20);
+        ctx.lineTo(222, y - 16);
+        ctx.stroke();
+
+        ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(58, y - 10);
+        ctx.lineTo(128, y + 17);
+        ctx.lineTo(198, y - 10);
+        ctx.stroke();
+      }
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping;
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 8;
+      return tex;
+    }
+
+    function createCheckerTex() {
+      const c = document.createElement('canvas');
+      c.width = 256; c.height = 256;
+      const ctx = c.getContext('2d');
+      for (let y = 0; y < 8; y++) {
+        for (let x = 0; x < 8; x++) {
+          ctx.fillStyle = (x + y) % 2 === 0 ? '#ffffff' : '#0f172a';
+          ctx.fillRect(x * 32, y * 32, 32, 32);
+        }
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping;
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    // =========================================================================
+    // 5. THREE.JS SCENE
+    // =========================================================================
+    const gameCanvas = document.getElementById('game-canvas');
+    const slCanvas = document.getElementById('speed-lines-canvas');
+    const slCtx = slCanvas.getContext('2d');
+
+    const renderer = new THREE.WebGLRenderer({ canvas: gameCanvas, antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xcde6f8);
+    scene.fog = new THREE.FogExp2(0xcde6f8, 0.0038);
+
+    const camera = new THREE.PerspectiveCamera(settings.baseFov, window.innerWidth / window.innerHeight, 0.08, 700);
+    scene.add(camera);
+
+    const skyMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      uniforms: {
+        topColor: { value: new THREE.Color(0x0284c7) },
+        horizonColor: { value: new THREE.Color(0xe0f2fe) },
+        bottomColor: { value: new THREE.Color(0x94a3b8) }
+      },
+      vertexShader: `
+        varying vec3 vWorldPos;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldPos = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 topColor;
+        uniform vec3 horizonColor;
+        uniform vec3 bottomColor;
+        varying vec3 vWorldPos;
+        void main() {
+          float h = normalize(vWorldPos).y;
+          vec3 col = h >= 0.0
+            ? mix(horizonColor, topColor, pow(h, 0.55))
+            : mix(horizonColor, bottomColor, pow(-h, 0.7));
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `
+    });
+    scene.add(new THREE.Mesh(new THREE.SphereGeometry(500, 28, 16), skyMat));
+
+    scene.add(new THREE.HemisphereLight(0xf0f9ff, 0x64748b, 0.95));
+    const dirLight = new THREE.DirectionalLight(0xffffff, 1.32);
+    dirLight.position.set(70, 140, 50);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.set(2048, 2048);
+    dirLight.shadow.camera.near = 10; dirLight.shadow.camera.far = 420;
+    const sd = 155;
+    dirLight.shadow.camera.left = -sd; dirLight.shadow.camera.right = sd;
+    dirLight.shadow.camera.top = sd; dirLight.shadow.camera.bottom = -sd;
+    dirLight.shadow.bias = -0.0005;
+    scene.add(dirLight);
+
+    function resize() {
+      const w = window.innerWidth, h = window.innerHeight;
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+      slCanvas.width = w; slCanvas.height = h;
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    // Ghost replay runner
+    const ghostGroup = new THREE.Group();
+    const gMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.44 });
+    const gFeet = new THREE.Mesh(new THREE.SphereGeometry(0.45, 16, 12), gMat);
+    const gHead = new THREE.Mesh(new THREE.SphereGeometry(0.40, 16, 12), gMat);
+    gHead.position.y = 0.85;
+    const gRing = new THREE.Mesh(
+      new THREE.TorusGeometry(0.65, 0.04, 8, 24),
+      new THREE.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.65 })
+    );
+    gRing.rotation.x = Math.PI * 0.5; gRing.position.y = -0.4;
+    ghostGroup.add(gFeet, gHead, gRing);
+    ghostGroup.visible = false;
+    scene.add(ghostGroup);
+
+    // =========================================================================
+    // 6. WORLD BUILDER WITH UNIFIED addSlope(...) HELPER
+    // =========================================================================
+    let world = null;
+    const levelGroup = new THREE.Group();
+    scene.add(levelGroup);
+
+    const colliderMeta = new Map(); // collider.handle -> { normal, isSlope, isWall, surfaceType }
+    let checkpointZones = [];
+    let finishZone = null;
+    let playerBody = null;
+    let feetCollider = null;
+    let headCollider = null;
+
+    function addBox(pos, size, type = 'concrete', yawDeg = 0) {
+      const [w, h, d] = size;
+      const [x, y, z] = pos;
+      const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yawDeg * Math.PI / 180, 0, 'YXZ'));
+
+      let tex, roughness = 0.88, metalness = 0.03, emissive = 0x000000, emissiveIntensity = 0;
+      if (type === 'wallkick') {
+        tex = createGridTex('#0d9488', 'rgba(255,255,255,0.34)');
+        roughness = 0.4; metalness = 0.12; emissive = 0x134e4a; emissiveIntensity = 0.25;
+      } else if (type === 'finish') {
+        tex = createCheckerTex();
+        roughness = 0.3; metalness = 0.1;
+      } else {
+        tex = createGridTex('#e2e8f0', 'rgba(100,116,139,0.28)');
+      }
+      tex.repeat.set(Math.max(1, Math.round(w / 4)), Math.max(1, Math.round(d / 4)));
+      const mat = new THREE.MeshStandardMaterial({ map: tex, roughness, metalness, emissive, emissiveIntensity });
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      mesh.position.set(x, y, z);
+      mesh.quaternion.copy(q);
+      mesh.castShadow = true; mesh.receiveShadow = true;
+      levelGroup.add(mesh);
+
+      const rb = world.createRigidBody(
+        RAPIER.RigidBodyDesc.fixed()
+          .setTranslation(x, y, z)
+          .setRotation({ x: q.x, y: q.y, z: q.z, w: q.w })
+      );
+      const col = world.createCollider(
+        RAPIER.ColliderDesc.cuboid(w * 0.5, h * 0.5, d * 0.5)
+          .setFriction(0.0).setRestitution(0.0)
+          .setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min)
+          .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Min),
+        rb
+      );
+      colliderMeta.set(col.handle, {
+        normal: { x: 0, y: 1, z: 0 },
+        isSlope: false,
+        isWall: type === 'wallkick',
+        surfaceType: type
+      });
+    }
+
+    // Unified slope helper:
+    // Local +Z is ALWAYS strictly downhill.
+    // pitch = +angleDeg rotates local (0,0,1) -> (0, -sinθ, cosθ) (downward)
+    // and top normal (0,1,0) -> (0, cosθ, sinθ) (so horizontal normal points +Z downhill!).
+    // yawDeg then rotates that downhill direction around world +Y.
+    function addSlope(topStart, width, length, angleDeg, yawDeg = 0, thickness = 1.0) {
+      const pitch = angleDeg * Math.PI / 180;
+      const yawRad = yawDeg * Math.PI / 180;
+      const euler = new THREE.Euler(pitch, yawRad, 0, 'YXZ');
+      const q = new THREE.Quaternion().setFromEuler(euler);
+
+      const downhill = new THREE.Vector3(0, 0, 1).applyQuaternion(q);
+      const topNormal = new THREE.Vector3(0, 1, 0).applyQuaternion(q).normalize();
+
+      // Center of the cuboid so the top surface starts exactly at topStart
+      const center = new THREE.Vector3(topStart[0], topStart[1], topStart[2])
+        .addScaledVector(downhill, length * 0.5)
+        .addScaledVector(topNormal, -thickness * 0.5);
+
+      const tex = createSlopeChevronTex(angleDeg);
+      tex.repeat.set(Math.max(1, Math.round(width / 4)), Math.max(1, Math.round(length / 4)));
+      const mat = new THREE.MeshStandardMaterial({
+        map: tex, roughness: 0.20, metalness: 0.22,
+        emissive: 0x082f49, emissiveIntensity: 0.28
+      });
+
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, thickness, length), mat);
+      mesh.position.copy(center);
+      mesh.quaternion.copy(q);
+      mesh.castShadow = true; mesh.receiveShadow = true;
+      levelGroup.add(mesh);
+
+      const rb = world.createRigidBody(
+        RAPIER.RigidBodyDesc.fixed()
+          .setTranslation(center.x, center.y, center.z)
+          .setRotation({ x: q.x, y: q.y, z: q.z, w: q.w })
+      );
+      const col = world.createCollider(
+        RAPIER.ColliderDesc.cuboid(width * 0.5, thickness * 0.5, length * 0.5)
+          .setFriction(0.0).setRestitution(0.0)
+          .setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min)
+          .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Min),
+        rb
+      );
+      colliderMeta.set(col.handle, {
+        normal: { x: topNormal.x, y: topNormal.y, z: topNormal.z },
+        isSlope: true,
+        isWall: false,
+        surfaceType: 'slope'
+      });
+
+      // Return the exact bottom top-surface end point so courses chain seamlessly
+      const end = new THREE.Vector3(topStart[0], topStart[1], topStart[2])
+        .addScaledVector(downhill, length);
+      return [end.x, end.y, end.z];
+    }
+
+    function addCheckpoint(pos, w = 12, h = 5, yawDeg = 0) {
+      const [px, py, pz] = pos;
+      const mat = new THREE.MeshBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.5 });
+      const grp = new THREE.Group();
+      grp.position.set(px, py, pz);
+      grp.rotation.y = yawDeg * Math.PI / 180;
+      const pL = new THREE.Mesh(new THREE.BoxGeometry(0.45, h, 0.45), mat); pL.position.set(-w * 0.46, h * 0.5, 0);
+      const pR = new THREE.Mesh(new THREE.BoxGeometry(0.45, h, 0.45), mat); pR.position.set(w * 0.46, h * 0.5, 0);
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(w * 0.94, 0.45, 0.45), mat); bar.position.set(0, h, 0);
+      grp.add(pL, pR, bar);
+      levelGroup.add(grp);
+
+      checkpointZones.push({
+        idx: checkpointZones.length,
+        min: [px - w * 0.55, py - 1, pz - w * 0.55],
+        max: [px + w * 0.55, py + h + 2, pz + w * 0.55],
+        respawn: [px, py + 1.5, pz],
+        yaw: (yawDeg + 180) * Math.PI / 180
+      });
+    }
+
+    function addFinish(pos, w = 14, h = 7) {
+      const [fx, fy, fz] = pos;
+      const mat = new THREE.MeshBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.65 });
+      const pL = new THREE.Mesh(new THREE.BoxGeometry(0.7, h + 2, 0.7), mat); pL.position.set(fx - w * 0.48, fy + h * 0.5, fz);
+      const pR = new THREE.Mesh(new THREE.BoxGeometry(0.7, h + 2, 0.7), mat); pR.position.set(fx + w * 0.48, fy + h * 0.5, fz);
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(w, 0.85, 0.85), mat); bar.position.set(fx, fy + h + 1, fz);
+      const portal = new THREE.Mesh(
+        new THREE.PlaneGeometry(w - 1, h + 1),
+        new THREE.MeshBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.16, side: THREE.DoubleSide })
+      );
+      portal.position.set(fx, fy + h * 0.5, fz);
+      levelGroup.add(pL, pR, bar, portal);
+
+      finishZone = {
+        min: [fx - w * 0.55, fy - 1.5, fz - 4.0],
+        max: [fx + w * 0.55, fy + h + 3.0, fz + 4.0]
+      };
+    }
+
+    // =========================================================================
+    // 7. FOUR HANDCRAFTED MAPS (ALL BUILT WITH addSlope => EXACT +Z CHEVRONS)
+    // =========================================================================
+    const MAPS = [
+      {
+        id: 'slipway',
+        name: '01: SLIPWAY',
+        desc: 'Elevated drop-in slopes (18°–26°), jump gaps, chevron alignment training',
+        medals: { gold: 10.0, silver: 14.0, bronze: 19.0 },
+        spawn: [0, 2.0, -2],
+        spawnYaw: Math.PI, // looking along +Z
+        voidY: -45,
+        build() {
+          addBox([0, -0.5, 0], [12, 1, 14]);
+          // Drop into Slope 1 (+Z downhill, 22°)
+          const e1 = addSlope([0, -2.2, 11], 10, 30, 22, 0);
+          addBox([0, e1[1] - 0.5, e1[2] + 9], [12, 1, 18]);
+          addCheckpoint([0, e1[1], e1[2] + 8], 12, 5, 0);
+
+          // Gap jump (platform height +1.8m) then drop onto Slope 2 (19°)
+          const p2Y = e1[1] + 1.8;
+          addBox([0, p2Y - 0.5, e1[2] + 29], [12, 1, 14]);
+          const e2 = addSlope([0, p2Y - 2.0, e1[2] + 40], 11, 32, 19, 0);
+
+          // Final mega-chute (26°)
+          addBox([0, e2[1] - 0.5, e2[2] + 9], [13, 1, 18]);
+          const e3 = addSlope([0, e2[1] - 2.2, e2[2] + 22], 12, 34, 26, 0);
+          addBox([0, e3[1] - 0.5, e3[2] + 10], [16, 1, 20], 'finish');
+          addFinish([0, e3[1], e3[2] + 10], 15, 7);
+        }
+      },
+      {
+        id: 'slalom',
+        name: '02: SLALOM DROP',
+        desc: 'Alternating angled downslopes — rotate midair to match each chevron',
+        medals: { gold: 13.0, silver: 18.0, bronze: 25.0 },
+        spawn: [0, 2.0, -2],
+        spawnYaw: Math.PI,
+        voidY: -55,
+        build() {
+          addBox([0, -0.5, 0], [12, 1, 14]);
+          // Right-angled slope (+22° yaw)
+          const e1 = addSlope([0, -2.0, 10], 10, 30, 22, 22);
+          addBox([e1[0], e1[1] - 0.5, e1[2] + 7], [14, 1, 14]);
+          addCheckpoint([e1[0], e1[1], e1[2] + 7], 13, 5, 22);
+
+          // Left-angled slope (-26° yaw)
+          const e2 = addSlope([e1[0] - 2, e1[1] - 2.2, e1[2] + 16], 11, 32, 24, -26);
+          addBox([e2[0], e2[1] - 0.5, e2[2] + 8], [14, 1, 16]);
+          addCheckpoint([e2[0], e2[1], e2[2] + 8], 13, 5, -26);
+
+          // Sharp right recovery slope (+18° yaw) into straight finish
+          const e3 = addSlope([e2[0] + 1, e2[1] - 2.0, e2[2] + 18], 11, 30, 21, 18);
+          addBox([e3[0], e3[1] - 0.5, e3[2] + 9], [16, 1, 18], 'finish');
+          addFinish([e3[0], e3[1], e3[2] + 9], 15, 7);
+        }
+      },
+      {
+        id: 'ricochet',
+        name: '03: RICOCHET',
+        desc: 'High 2.6m platform jumps, Coyote-edge leaps, wall-kick canyon, steep chute',
+        medals: { gold: 15.0, silver: 21.0, bronze: 29.0 },
+        spawn: [0, 2.0, -2],
+        spawnYaw: Math.PI,
+        voidY: -50,
+        build() {
+          addBox([0, -0.5, 0], [12, 1, 14]);
+          // High jump staircase (showcasing 3.38m variable jump & Coyote Time)
+          addBox([0, 2.0, 14], [9, 1, 10]);
+          addBox([0, 4.4, 29], [9, 1, 10]);
+          addBox([0, 4.4, 48], [10, 1, 12]);
+          addCheckpoint([0, 4.9, 48], 10, 5, 0);
+
+          // Drop chute into wall-kick canyon
+          const e1 = addSlope([0, 2.8, 57], 10, 28, 25, 0);
+          addBox([0, e1[1] - 0.5, e1[2] + 8], [12, 1, 16]);
+          addBox([-6.5, e1[1] + 4.0, e1[2] + 24], [1.4, 9, 20], 'wallkick');
+          addBox([6.5, e1[1] + 4.0, e1[2] + 38], [1.4, 9, 20], 'wallkick');
+          addBox([0, e1[1] - 2.0, e1[2] + 32], [5, 0.8, 42]);
+
+          // Final landing pad + high finish chute
+          addBox([0, e1[1] - 0.5, e1[2] + 58], [12, 1, 14]);
+          const e2 = addSlope([0, e1[1] - 2.5, e1[2] + 68], 12, 32, 27, 0);
+          addBox([0, e2[1] - 0.5, e2[2] + 10], [16, 1, 20], 'finish');
+          addFinish([0, e2[1], e2[2] + 10], 15, 7);
+        }
+      },
+      {
+        id: 'skyway',
+        name: '04: SKYWAY',
+        desc: 'Grand mega-ramp combo: narrow jump islands, coyote leaps & timed land-slides',
+        medals: { gold: 17.5, silver: 24.5, bronze: 34.0 },
+        spawn: [0, 2.0, -2],
+        spawnYaw: Math.PI,
+        voidY: -65,
+        build() {
+          addBox([0, -0.5, 0], [12, 1, 14]);
+          // Steep mega-ramp 1
+          const e1 = addSlope([0, -2.5, 11], 10, 36, 28, 0);
+          // Coyote-edge island chain
+          addBox([0, e1[1] - 0.5, e1[2] + 12], [8, 1, 11]);
+          addBox([0, e1[1] + 1.8, e1[2] + 28], [8, 1, 11]);
+          addCheckpoint([0, e1[1] + 2.3, e1[2] + 28], 8, 5, 0);
+
+          // Angled mega-ramp 2
+          const e2 = addSlope([0, e1[1] + 0.2, e1[2] + 38], 10, 34, 24, -18);
+          addBox([e2[0], e2[1] - 0.5, e2[2] + 10], [12, 1, 14]);
+          addCheckpoint([e2[0], e2[1], e2[2] + 10], 12, 5, -18);
+
+          // Recovery ramp 3 into final dive
+          const e3 = addSlope([e2[0], e2[1] - 2.2, e2[2] + 20], 11, 30, 22, 18);
+          addBox([e3[0], e3[1] - 0.5, e3[2] + 10], [12, 1, 14]);
+          const e4 = addSlope([e3[0], e3[1] - 2.4, e3[2] + 21], 12, 34, 27, 0);
+          addBox([e4[0], e4[1] - 0.5, e4[2] + 11], [18, 1, 22], 'finish');
+          addFinish([e4[0], e4[1], e4[2] + 11], 16, 7);
+        }
+      }
+    ];
+
+    // =========================================================================
+    // 8. GAME STATE & INPUT TIMERS
+    // =========================================================================
+    const keys = { w: false, a: false, s: false, d: false, space: false, shift: false, q: false, e: false };
+    let simTime = 0;
+    let shiftJustPressedTime = -999;
+    let lastLandingTime = -999;
+    let lastAirTime = 0;
+    let lastLandBonusTime = -999;
+    let airDuration = 0;
+    let wasAirborneLongEnough = true;
+    let preLandVy = 0;
+
+    let coyoteTimer = 0;
+    let jumpBufferTimer = 0;
+    let jumpLockTimer = 0;
+    let wallKickCooldown = 0;
+    let lastAlignedSlideTime = -999;
+    let lastAlignScore = 0;
+    let stepTimer = 0;
+    let fovKick = 0;
+
+    let yaw = Math.PI, pitch = 0;
+    let isGrounded = false, wasGrounded = false;
+    let isSliding = false;
+    let groundNormal = { x: 0, y: 1, z: 0 };
+    let groundIsSlope = false;
+    let nearWall = false;
+    let wallNormal = { x: 0, y: 0, z: 0 };
+    let lastWallNormal = { x: 0, y: 0, z: 0 };
+
+    let currentEyeY = STAND_EYE_Y;
+    let currentRoll = 0;
+    let landingDip = 0;
+    let viewBobPhase = 0;
+    let currentAlignInfo = { show: false, score: 0, alignment: 0, state: 'flat' };
+
+    let currentMapIndex = 0;
+    let gameState = 'menu';
+    let runTimer = 0;
+    let runStarted = false;
+    let peakSpeed = 0;
+    let checkpointPos = [0, 2, -2];
+    let checkpointYaw = Math.PI;
+    const triggeredCP = new Set();
+    let ghostSamples = [];
+    let ghostAccum = 0;
+    let activeGhost = null;
+
+    function clearLevel() {
+      while (levelGroup.children.length > 0) {
+        const obj = levelGroup.children[0];
+        levelGroup.remove(obj);
+        if (obj.geometry) obj.geometry.dispose();
+        if (obj.material) {
+          if (obj.material.map) obj.material.map.dispose();
+          obj.material.dispose();
+        }
+      }
+      colliderMeta.clear();
+      checkpointZones = [];
+      finishZone = null;
+      if (world) {
+        try { world.free(); } catch (_) {}
+        world = null;
+      }
+    }
+
+    function resetRun(fullReset) {
+      const map = MAPS[currentMapIndex];
+      if (!playerBody) return;
+      if (fullReset) {
+        checkpointPos = [...map.spawn];
+        checkpointYaw = map.spawnYaw;
+        triggeredCP.clear();
+        runTimer = 0;
+        runStarted = false;
+        peakSpeed = 0;
+        ghostSamples = [];
+        ghostAccum = 0;
+        document.getElementById('hud-split-delta').classList.add('hidden');
+      }
+      playerBody.setTranslation({ x: checkpointPos[0], y: checkpointPos[1], z: checkpointPos[2] }, true);
+      playerBody.setLinvel({ x: 0, y: 0, z: 0 }, true);
+      yaw = checkpointYaw;
+      if (fullReset) pitch = -0.10;
+
+      isGrounded = false; wasGrounded = false; isSliding = false;
+      coyoteTimer = 0; jumpBufferTimer = 0; jumpLockTimer = 0;
+      wallKickCooldown = 0; preLandVy = 0; airDuration = 0;
+      wasAirborneLongEnough = true;
+      lastAlignedSlideTime = -999; lastLandBonusTime = -999;
+      lastWallNormal = { x: 0, y: 0, z: 0 };
+      if (headCollider) headCollider.setTranslation({ x: 0, y: HEAD_LOCAL_Y, z: 0 });
+    }
+
+    function loadMap(index) {
+      try {
+        currentMapIndex = (index + MAPS.length) % MAPS.length;
+        const map = MAPS[currentMapIndex];
+        clearLevel();
+
+        world = new RAPIER.World({ x: 0, y: -GRAVITY, z: 0 });
+        world.integrationParameters.dt = FIXED_DT;
+
+        map.build();
+
+        // Two-sphere zero-friction, zero-restitution dynamic player rig
+        playerBody = world.createRigidBody(
+          RAPIER.RigidBodyDesc.dynamic()
+            .setTranslation(map.spawn[0], map.spawn[1], map.spawn[2])
+            .lockRotations()
+            .setCanSleep(false)
+            .setCcdEnabled(true)
+        );
+        feetCollider = world.createCollider(
+          RAPIER.ColliderDesc.ball(FEET_RADIUS)
+            .setTranslation(0, 0, 0)
+            .setFriction(0.0).setRestitution(0.0)
+            .setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min)
+            .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Min)
+            .setDensity(1.0),
+          playerBody
+        );
+        headCollider = world.createCollider(
+          RAPIER.ColliderDesc.ball(HEAD_RADIUS)
+            .setTranslation(0, HEAD_LOCAL_Y, 0)
+            .setFriction(0.0).setRestitution(0.0)
+            .setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min)
+            .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Min)
+            .setDensity(0.45),
+          playerBody
+        );
+
+        const rec = records[map.id];
+        activeGhost = (rec && rec.ghost && rec.ghost.length > 1) ? rec.ghost : null;
+
+        document.getElementById('hud-map-name').textContent = map.name;
+        document.getElementById('hud-map-pb').textContent = `PB: ${rec ? formatTime(rec.time) : '--:--.---'}`;
+        document.getElementById('hud-map-medals').textContent =
+          `G ${map.medals.gold.toFixed(1)}s · S ${map.medals.silver.toFixed(1)}s · B ${map.medals.bronze.toFixed(1)}s`;
+
+        resetRun(true);
+        renderMapCards();
+      } catch (err) {
+        showError(err);
+      }
+    }
+
+    // =========================================================================
+    // 9. SAFE 5-RAY GROUND SENSING & WALL RING
+    // =========================================================================
+    function readToi(hit) {
+      return hit.timeOfImpact ?? hit.toi ?? 999;
+    }
+
+    function senseGround(pos) {
+      const offsets = [[0, 0], [0.28, 0], [-0.28, 0], [0, 0.28], [0, -0.28]];
+      const rayLength = FEET_RADIUS + 0.18;
+      let bestToi = Infinity;
+      let bestNormal = null;
+      let bestIsSlope = false;
+
+      for (const [ox, oz] of offsets) {
+        const ray = new RAPIER.Ray({ x: pos.x + ox, y: pos.y, z: pos.z + oz }, { x: 0, y: -1, z: 0 });
+        const hit = world.castRayAndGetNormal(
+          ray, rayLength, true, RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC
+        );
+        if (!hit || !hit.collider) continue;
+        const hHandle = hit.collider.handle;
+        if (hHandle === feetCollider.handle || hHandle === headCollider.handle) continue;
+
+        const toi = readToi(hit);
+        const meta = colliderMeta.get(hHandle);
+        let n = hit.normal;
+        if (meta && meta.isSlope && (!n || n.y < 0.55)) {
+          n = meta.normal;
+        }
+        if (!n || n.y <= 0.55) continue;
+
+        if (toi < bestToi - 0.004 || (Math.abs(toi - bestToi) <= 0.004 && bestNormal && n.y > bestNormal.y)) {
+          bestToi = toi;
+          bestNormal = { x: n.x, y: n.y, z: n.z };
+          bestIsSlope = !!(meta && meta.isSlope);
+        }
+      }
+
+      if (bestNormal) {
+        const len = Math.hypot(bestNormal.x, bestNormal.y, bestNormal.z) || 1;
+        isGrounded = true;
+        groundNormal = { x: bestNormal.x / len, y: bestNormal.y / len, z: bestNormal.z / len };
+        groundIsSlope = bestIsSlope || groundNormal.y < 0.985;
+      } else {
+        isGrounded = false;
+        groundNormal = { x: 0, y: 1, z: 0 };
+        groundIsSlope = false;
+      }
+    }
+
+    function senseAirSlopeBelow(pos) {
+      const ray = new RAPIER.Ray({ x: pos.x, y: pos.y, z: pos.z }, { x: 0, y: -1, z: 0 });
+      const hit = world.castRayAndGetNormal(ray, 5.5, true, RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC);
+      if (!hit || !hit.collider) return null;
+      const meta = colliderMeta.get(hit.collider.handle);
+      const n = (meta && meta.isSlope) ? meta.normal : hit.normal;
+      if (n && n.y > 0.55 && n.y < 0.985) return n;
+      return null;
+    }
+
+    function senseWalls(pos) {
+      nearWall = false;
+      let bestDist = 0.96;
+      for (let i = 0; i < 8; i++) {
+        const ang = (i / 8) * Math.PI * 2;
+        const ray = new RAPIER.Ray(
+          { x: pos.x, y: pos.y + 0.3, z: pos.z },
+          { x: Math.cos(ang), y: 0, z: Math.sin(ang) }
+        );
+        const hit = world.castRayAndGetNormal(ray, bestDist, true, RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC);
+        if (!hit || !hit.collider || !hit.normal) continue;
+        if (hit.collider.handle === feetCollider.handle || hit.collider.handle === headCollider.handle) continue;
+        if (Math.abs(hit.normal.y) < 0.35) {
+          const dist = readToi(hit);
+          if (dist < bestDist) {
+            bestDist = dist;
+            nearWall = true;
+            wallNormal = { x: hit.normal.x, y: hit.normal.y, z: hit.normal.z };
+          }
+        }
+      }
+    }
+
+    // =========================================================================
+    // 10. CALLOUTS & PHYSICS STEP (REWORKED SLIDE + PLATFORMER JUMP)
+    // =========================================================================
+    let lastCalloutTime = -999;
+    function showCallout(text, color, force = false) {
+      if (!force && simTime - lastCalloutTime < 0.28) return;
+      lastCalloutTime = simTime;
+      const layer = document.getElementById('callout-layer');
+      const el = document.createElement('div');
+      el.className = 'callout';
+      el.style.color = color;
+      el.textContent = text;
+      layer.appendChild(el);
+      setTimeout(() => el.remove(), 1080);
+    }
+
+    function triggerPerfectLandSlide(alignScore, steepFactor, downhillX, downhillZ, lookX, lookZ, preVy, vObj) {
+      const surge = Math.min(18.0, (5.5 + 0.65 * Math.abs(preVy)) * alignScore * steepFactor);
+      const bx = downhillX * 0.72 + lookX * 0.28;
+      const bz = downhillZ * 0.72 + lookZ * 0.28;
+      const bLen = Math.hypot(bx, bz) || 1;
+      vObj.vx += (bx / bLen) * surge;
+      vObj.vz += (bz / bLen) * surge;
+      lastLandBonusTime = simTime;
+      wasAirborneLongEnough = false;
+      fovKick = 7.0;
+      const pct = Math.round(alignScore * 100);
+      showCallout(`PERFECT LAND-SLIDE! +${pct}%`, '#fbbf24', true);
+      audio.playPerfectSlide();
+    }
+
+    function stepPhysics(dt) {
+      if (!world || !playerBody) return;
+      simTime += dt;
+
+      if (jumpBufferTimer > 0) jumpBufferTimer -= dt;
+      if (jumpLockTimer > 0) jumpLockTimer -= dt;
+      if (wallKickCooldown > 0) wallKickCooldown -= dt;
+
+      const pos = playerBody.translation();
+      const lin = playerBody.linvel();
+      const vel = { vx: lin.x, vy: lin.y, vz: lin.z };
+      const horizSpeed = Math.hypot(vel.vx, vel.vz);
+
+      if (!runStarted && (keys.w || keys.a || keys.s || keys.d || keys.space || keys.shift)) {
+        runStarted = true;
+      }
+      if (runStarted && gameState === 'playing') runTimer += dt;
+
+      wasGrounded = isGrounded;
+      senseGround(pos);
+      senseWalls(pos);
+
+      const fwdX = -Math.sin(yaw), fwdZ = -Math.cos(yaw);
+      const rightX = Math.cos(yaw), rightZ = -Math.sin(yaw);
+      const moveF = (keys.w ? 1 : 0) - (keys.s ? 1 : 0);
+      const moveR = (keys.d ? 1 : 0) - (keys.a ? 1 : 0);
+      const inputMag = Math.min(Math.hypot(moveF, moveR), Math.SQRT2);
+      const isDiagonalInput = inputMag > 1.05;
+      let wishX = fwdX * moveF + rightX * moveR;
+      let wishZ = fwdZ * moveF + rightZ * moveR;
+      const wishLen = Math.hypot(wishX, wishZ);
+      if (wishLen > 0) { wishX /= wishLen; wishZ /= wishLen; }
+      const wishSpeed = RUN_SPEED * inputMag;
+      const justLanded = isGrounded && !wasGrounded;
+      if (isGrounded) {
+        if (justLanded) {
+          lastLandingTime = simTime;
+          if (airDuration >= 0.12) wasAirborneLongEnough = true;
+          airDuration = 0;
+          landingDip = clamp(-preLandVy * 0.011, 0.03, 0.24);
+        }
+        if (jumpLockTimer <= 0) {
+          coyoteTimer = COYOTE_TIME;
+        }
+      } else {
+        if (wasGrounded) lastAirTime = simTime;
+        airDuration += dt;
+        if (coyoteTimer > 0) coyoteTimer -= dt;
+      }
+
+      // Compute downhill slope alignment for HUD & slide physics
+      const activeNormal = isGrounded ? groundNormal : senseAirSlopeBelow(pos);
+      let onDownslope = false;
+      let slopeLenXZ = 0;
+      let downhillX = 0, downhillZ = 0;
+      let alignment = 0, alignScore = 0, steepFactor = 0;
+
+      if (activeNormal && activeNormal.y < 0.985) {
+        slopeLenXZ = Math.hypot(activeNormal.x, activeNormal.z);
+        if (slopeLenXZ > 0.01) {
+          onDownslope = true;
+          downhillX = activeNormal.x / slopeLenXZ;
+          downhillZ = activeNormal.z / slopeLenXZ;
+          alignment = clamp(fwdX * downhillX + fwdZ * downhillZ, -1, 1);
+          alignScore = Math.pow(clamp((alignment - 0.25) / 0.75, 0, 1), 1.25);
+          steepFactor = clamp(slopeLenXZ / 0.55, 0.25, 1.35);
+        }
+      }
+
+      // Update crosshair alignment indicator
+      if (onDownslope && (isGrounded || isSliding || !isGrounded)) {
+        currentAlignInfo = {
+          show: true,
+          score: alignScore,
+          alignment,
+          state: alignment > 0.25 ? (alignScore > 0.8 ? 'gold' : 'aligned') : 'off'
+        };
+      } else {
+        currentAlignInfo = { show: isSliding && isGrounded, score: 0, alignment: 0, state: 'flat' };
+      }
+
+      isSliding = keys.shift;
+      const headTargetY = isSliding ? 0.50 : HEAD_LOCAL_Y;
+      if (headCollider) headCollider.setTranslation({ x: 0, y: headTargetY, z: 0 });
+
+      // Slide physics on ground
+      let alignedSlidingNow = false;
+      if (isGrounded && isSliding) {
+        if (onDownslope && alignment > 0.25) {
+          alignedSlidingNow = true;
+          lastAlignedSlideTime = simTime;
+          lastAlignScore = alignScore;
+
+          // Project gravity downhill scaled by alignment quality
+          const downAccel = GRAVITY * slopeLenXZ * (0.65 + 1.45 * alignScore);
+          vel.vx += downhillX * downAccel * dt;
+          vel.vz += downhillZ * downAccel * dt;
+
+          // Gentle carving toward lookXZ
+          vel.vx += fwdX * (2.6 * alignScore) * dt;
+          vel.vz += fwdZ * (2.6 * alignScore) * dt;
+
+          // Very low friction along the slope
+          const drag = 0.22;
+          const sp = Math.hypot(vel.vx, vel.vz);
+          if (sp > 0.01) {
+            const next = Math.max(0, sp - sp * drag * dt);
+            vel.vx *= next / sp;
+            vel.vz *= next / sp;
+          }
+
+          // Timed Perfect Land-Slide (±140ms window around touchdown)
+          const timedShift =
+            (simTime - shiftJustPressedTime) <= PERFECT_WINDOW &&
+            (justLanded || (simTime - lastLandingTime) <= PERFECT_WINDOW);
+          if (timedShift && wasAirborneLongEnough && (simTime - lastLandBonusTime) > 0.25 && preLandVy < -2.0) {
+            triggerPerfectLandSlide(alignScore, steepFactor, downhillX, downhillZ, fwdX, fwdZ, preLandVy, vel);
+          } else if (justLanded && wasAirborneLongEnough && preLandVy < -2.5) {
+            // Holding Shift on landing converts a smaller fraction of fall momentum downhill
+            const impact = Math.min(10.0, 0.42 * Math.abs(preLandVy) * alignScore * steepFactor);
+            vel.vx += downhillX * impact;
+            vel.vz += downhillZ * impact;
+            wasAirborneLongEnough = false;
+            fovKick = Math.max(fovKick, 3.5);
+            showCallout(`SLOPE DROP +${Math.round(alignScore * 100)}%`, '#38bdf8', true);
+          }
+        } else if (!onDownslope) {
+          // FLAT GROUND: Conserve incoming momentum with ZERO speed gain
+          const sp = Math.hypot(vel.vx, vel.vz);
+          if (sp > 0.01) {
+            const next = Math.max(0, sp - FLAT_SLIDE_DRAG * dt - sp * 0.025 * dt);
+            vel.vx *= next / sp;
+            vel.vz *= next / sp;
+          }
+          // Subtle lateral steering without adding forward speed
+          const curSpeedAfterDrag = Math.hypot(vel.vx, vel.vz);
+          if (curSpeedAfterDrag > 1.0 && moveR !== 0) {
+            const steerRate = 1.6 * dt;
+            vel.vx += rightX * moveR * curSpeedAfterDrag * steerRate;
+            vel.vz += rightZ * moveR * curSpeedAfterDrag * steerRate;
+            const postSteer = Math.hypot(vel.vx, vel.vz);
+            if (postSteer > curSpeedAfterDrag) {
+              vel.vx *= curSpeedAfterDrag / postSteer;
+              vel.vz *= curSpeedAfterDrag / postSteer;
+            }
+          }
+          if (justLanded || (simTime - shiftJustPressedTime < 0.05)) {
+            showCallout('SLIDE GLIDE — SPEED CONSERVED', '#38bdf8');
+          }
+        } else {
+          // OFF-ANGLE / UPHILL SLOPE: Zero boost/conversion, natural low-friction slide
+          const drag = 0.55;
+          const sp = Math.hypot(vel.vx, vel.vz);
+          if (sp > 0.01) {
+            const next = Math.max(0, sp - sp * drag * dt);
+            vel.vx *= next / sp;
+            vel.vz *= next / sp;
+          }
+          if (justLanded || (simTime - shiftJustPressedTime < 0.05)) {
+            showCallout('OFF-ANGLE — NO BOOST', '#f87171');
+          }
+        }
+      }
+
+      // Overhauled Platformer Jumping (Variable Height + Coyote Time + Jump Buffer + Slide-Vault)
+      if (jumpBufferTimer > 0 && jumpLockTimer <= 0) {
+        if (isGrounded || coyoteTimer > 0) {
+          const usedCoyote = !isGrounded && coyoteTimer > 0;
+          jumpBufferTimer = 0;
+          coyoteTimer = 0;
+          jumpLockTimer = 0.12;
+
+          let jumpImpulse = JUMP_VEL;
+          // Hidden Slide-Jump Vault!
+          if ((simTime - lastAlignedSlideTime) <= 0.22 && horizSpeed > 11.0) {
+            jumpImpulse += 1.5;
+            const vaultPush = 3.2 * Math.max(0.4, lastAlignScore);
+            vel.vx += fwdX * vaultPush;
+            vel.vz += fwdZ * vaultPush;
+            showCallout('SLIDE-VAULT!', '#2dd4bf', true);
+            audio.playVault();
+            lastAlignedSlideTime = -999;
+          } else if (usedCoyote) {
+            showCallout('COYOTE JUMP', '#34d399', true);
+            audio.playCoyote();
+          } else {
+            audio.playJump();
+          }
+
+          vel.vy = Math.max(vel.vy, jumpImpulse);
+          isGrounded = false;
+        } else if (nearWall && wallKickCooldown <= 0) {
+          const sameWall = (wallNormal.x * lastWallNormal.x + wallNormal.z * lastWallNormal.z) > 0.85;
+          if (!sameWall || wallKickCooldown <= -0.1) {
+            jumpBufferTimer = 0;
+            wallKickCooldown = 0.26;
+            lastWallNormal = { ...wallNormal };
+            vel.vx += wallNormal.x * 11.5;
+            vel.vz += wallNormal.z * 11.5;
+            vel.vy = Math.max(vel.vy, JUMP_VEL * 0.92);
+            showCallout('WALL KICK', '#fb923c', true);
+            audio.playWallKick();
+          }
+        }
+      }
+
+      // Base Ground Movement (when not sliding)
+      if (isGrounded && !isSliding) {
+        const sp = Math.hypot(vel.vx, vel.vz);
+        const drag = sp > wishSpeed + 0.2 ? 3.2 : 5.2;
+        if (sp > 0.01) {
+          const next = Math.max(0, sp - sp * drag * dt);
+          vel.vx *= next / sp; vel.vz *= next / sp;
+        }
+        if (wishLen > 0) {
+          const curDot = vel.vx * wishX + vel.vz * wishZ;
+          const add = wishSpeed - curDot;
+          if (add > 0) {
+            const accel = Math.min(add, 88 * dt);
+            vel.vx += accel * wishX; vel.vz += accel * wishZ;
+          }
+          stepTimer -= dt;
+          if (stepTimer <= 0 && sp > 3.0) {
+            stepTimer = clamp(2.9 / Math.max(sp, 6.0), 0.16, 0.30);
+            audio.playStep();
+          }
+        }
+      } else if (!isGrounded) {
+        // Air-strafe (zero harsh horizontal clamp — preserves slope momentum!)
+        if (wishLen > 0) {
+          const airCap = 3.2;
+          const curDot = vel.vx * wishX + vel.vz * wishZ;
+          const add = airCap - curDot;
+          if (add > 0) {
+            const accel = Math.min(add, 44 * dt);
+            vel.vx += accel * wishX; vel.vz += accel * wishZ;
+          }
+        }
+
+        // Custom variable-jump gravity (on top of world gravity = -25)
+        let extraGrav = 0;
+        if (vel.vy > 3.5 && !keys.space) {
+          // Released jump early -> snappier low hop
+          extraGrav = GRAVITY * 1.1;
+        } else if (Math.abs(vel.vy) < 2.4 && keys.space) {
+          // Apex hang-time while holding Space
+          extraGrav = -GRAVITY * 0.22;
+        } else if (vel.vy < -0.5) {
+          // Punchy descent that feeds timed land-slides
+          extraGrav = GRAVITY * 0.18;
+        }
+        vel.vy -= extraGrav * dt;
+      }
+
+      if (!isGrounded) preLandVy = vel.vy;
+
+      playerBody.setLinvel({ x: vel.vx, y: vel.vy, z: vel.vz }, true);
+      world.step();
+
+      const p = playerBody.translation();
+      const postV = playerBody.linvel();
+      const postSpeed = Math.hypot(postV.x, postV.z);
+      if (postSpeed > peakSpeed) peakSpeed = postSpeed;
+
+      // Checkpoints
+      for (const cp of checkpointZones) {
+        if (triggeredCP.has(cp.idx)) continue;
+        if (
+          p.x >= cp.min[0] && p.x <= cp.max[0] &&
+          p.y >= cp.min[1] && p.y <= cp.max[1] &&
+          p.z >= cp.min[2] && p.z <= cp.max[2]
+        ) {
+          triggeredCP.add(cp.idx);
+          checkpointPos = [...cp.respawn];
+          checkpointYaw = cp.yaw;
+          audio.playCheckpoint();
+          const toast = document.getElementById('hud-checkpoint-toast');
+          toast.style.opacity = '1';
+          setTimeout(() => { toast.style.opacity = '0'; }, 1200);
+        }
+      }
+
+      // Finish
+      if (gameState === 'playing' && finishZone) {
+        if (
+          p.x >= finishZone.min[0] && p.x <= finishZone.max[0] &&
+          p.y >= finishZone.min[1] && p.y <= finishZone.max[1] &&
+          p.z >= finishZone.min[2] && p.z <= finishZone.max[2]
+        ) {
+          completeRun();
+        }
+      }
+
+      if (p.y < MAPS[currentMapIndex].voidY) resetRun(false);
+
+      // Ghost recording
+      if (runStarted && gameState === 'playing') {
+        ghostAccum += dt;
+        if (ghostAccum >= 0.05) {
+          ghostAccum = 0;
+          ghostSamples.push([
+            Number(runTimer.toFixed(3)),
+            Number(p.x.toFixed(2)),
+            Number(p.y.toFixed(2)),
+            Number(p.z.toFixed(2))
+          ]);
+        }
+      }
+
+      audio.updateLoops(postSpeed, isSliding, alignedSlidingNow, alignScore, isGrounded, gameState === 'playing');
+    }
+
+    // =========================================================================
+    // 11. MEDALS, FINISH & GHOST
+    // =========================================================================
+    function formatTime(sec) {
+      if (sec == null || !isFinite(sec)) return '--:--.---';
+      const m = Math.floor(sec / 60);
+      const s = Math.floor(sec % 60);
+      const ms = Math.floor((sec % 1) * 1000);
+      return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(ms).padStart(3, '0')}`;
+    }
+
+    function getMedal(time, map) {
+      if (time <= map.medals.gold) return { name: 'GOLD', cls: 'badge-gold' };
+      if (time <= map.medals.silver) return { name: 'SILVER', cls: 'badge-silver' };
+      if (time <= map.medals.bronze) return { name: 'BRONZE', cls: 'badge-bronze' };
+      return { name: 'CLEAR', cls: 'badge-clear' };
+    }
+
+    function completeRun() {
+      gameState = 'finished';
+      unlockPointer();
+      audio.playFinish();
+      const map = MAPS[currentMapIndex];
+      const finalTime = runTimer;
+      const prev = records[map.id];
+      const isNewPB = !prev || finalTime < prev.time;
+
+      if (isNewPB) {
+        records[map.id] = { time: finalTime, peak: peakSpeed, ghost: ghostSamples.slice(0, 1200) };
+        activeGhost = records[map.id].ghost;
+        saveJSON(STORAGE_RECORDS, records);
+      }
+
+      document.getElementById('hud-map-pb').textContent = `PB: ${formatTime(records[map.id].time)}`;
+      document.getElementById('finish-map-label').textContent = map.name;
+      document.getElementById('finish-time').textContent = formatTime(finalTime);
+      document.getElementById('finish-peak').textContent = `${peakSpeed.toFixed(1)} m/s`;
+      document.getElementById('finish-pb').textContent = formatTime(records[map.id].time);
+      document.getElementById('finish-new-pb').classList.toggle('hidden', !isNewPB);
+
+      const medal = getMedal(finalTime, map);
+      const mEl = document.getElementById('finish-medal');
+      mEl.textContent = medal.name; mEl.className = `badge ${medal.cls}`;
+
+      const dEl = document.getElementById('finish-delta');
+      if (prev) {
+        const diff = finalTime - prev.time;
+        dEl.textContent = `${diff <= 0 ? '' : '+'}${diff.toFixed(3)}s vs PB`;
+        dEl.style.color = diff <= 0 ? '#34d399' : '#f87171';
+      } else {
+        dEl.textContent = '';
+      }
+
+      document.getElementById('finish-overlay').classList.remove('hidden');
+      renderMapCards();
+    }
+
+    function updateGhost() {
+      if (!settings.showGhost || !activeGhost || activeGhost.length < 2 || !runStarted) {
+        ghostGroup.visible = false; return;
+      }
+      if (runTimer >= activeGhost[activeGhost.length - 1][0]) {
+        ghostGroup.visible = false; return;
+      }
+      let i = 0;
+      while (i < activeGhost.length - 2 && activeGhost[i + 1][0] < runTimer) i++;
+      const a = activeGhost[i], b = activeGhost[i + 1];
+      const f = clamp((runTimer - a[0]) / Math.max(0.0001, b[0] - a[0]), 0, 1);
+      ghostGroup.position.set(a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f, a[3] + (b[3] - a[3]) * f);
+      ghostGroup.visible = true;
+    }
+
+    // =========================================================================
+    // 12. INPUT & SAFETY RESET
+    // =========================================================================
+    function clearHeldKeys() {
+      for (const k of Object.keys(keys)) keys[k] = false;
+    }
+    window.addEventListener('blur', clearHeldKeys);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) clearHeldKeys(); });
+
+    let isLocked = false, isDragging = false, lastMX = 0, lastMY = 0;
+
+    function requestLock() {
+      try {
+        if (gameCanvas.requestPointerLock) {
+          const p = gameCanvas.requestPointerLock();
+          if (p && typeof p.catch === 'function') {
+            p.catch(() => document.getElementById('drag-hint').classList.remove('hidden'));
+          }
+        }
+      } catch (_) {
+        document.getElementById('drag-hint').classList.remove('hidden');
+      }
+    }
+    function unlockPointer() {
+      try { if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock(); } catch (_) {}
+    }
+    document.addEventListener('pointerlockchange', () => {
+      isLocked = document.pointerLockElement === gameCanvas;
+      if (isLocked) document.getElementById('drag-hint').classList.add('hidden');
+      else clearHeldKeys();
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      if (gameState !== 'playing') return;
+      const sens = 0.0022 * settings.sensitivity;
+      if (isLocked) {
+        yaw -= e.movementX * sens;
+        pitch = clamp(pitch - e.movementY * sens, -1.48, 1.48);
+      } else if (isDragging) {
+        yaw -= (e.clientX - lastMX) * sens * 1.4;
+        pitch = clamp(pitch - (e.clientY - lastMY) * sens * 1.4, -1.48, 1.48);
+        lastMX = e.clientX; lastMY = e.clientY;
+      }
+    });
+    gameCanvas.addEventListener('mousedown', (e) => {
+      audio.init(); audio.resume();
+      if (gameState !== 'playing') return;
+      if (!isLocked) { isDragging = true; lastMX = e.clientX; lastMY = e.clientY; requestLock(); }
+    });
+    window.addEventListener('mouseup', () => { isDragging = false; });
+
+    window.addEventListener('keydown', (e) => {
+      audio.init(); audio.resume();
+      const c = e.code;
+      if (['Space', 'ShiftLeft', 'ShiftRight', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(c)) {
+        e.preventDefault();
+      }
+      if (c === 'KeyW') keys.w = true;
+      if (c === 'KeyA') keys.a = true;
+      if (c === 'KeyS') keys.s = true;
+      if (c === 'KeyD') keys.d = true;
+      if (c === 'KeyQ') keys.q = true;
+      if (c === 'KeyE') keys.e = true;
+      if (c === 'ShiftLeft' || c === 'ShiftRight' || c === 'KeyC') {
+        if (!e.repeat && !keys.shift) shiftJustPressedTime = simTime;
+        keys.shift = true;
+      }
+      if (c === 'Space') {
+        if (!e.repeat && !keys.space) jumpBufferTimer = JUMP_BUFFER;
+        keys.space = true;
+      }
+      if (c === 'KeyR' && (gameState === 'playing' || gameState === 'finished')) {
+        document.getElementById('finish-overlay').classList.add('hidden');
+        gameState = 'playing';
+        resetRun(true);
+        requestLock();
+      }
+      if (c === 'KeyM') toggleMute();
+      if (c === 'Escape') {
+        if (gameState === 'playing') openMenu();
+        else if (gameState === 'menu') startPlaying();
+      }
+      if (c === 'Enter' && gameState === 'finished') { loadMap(currentMapIndex + 1); startPlaying(); }
+      if (c === 'Digit1') loadMap(0);
+      if (c === 'Digit2') loadMap(1);
+      if (c === 'Digit3') loadMap(2);
+      if (c === 'Digit4') loadMap(3);
+    });
+
+    window.addEventListener('keyup', (e) => {
+      const c = e.code;
+      if (c === 'KeyW') keys.w = false;
+      if (c === 'KeyA') keys.a = false;
+      if (c === 'KeyS') keys.s = false;
+      if (c === 'KeyD') keys.d = false;
+      if (c === 'KeyQ') keys.q = false;
+      if (c === 'KeyE') keys.e = false;
+      if (c === 'ShiftLeft' || c === 'ShiftRight' || c === 'KeyC') keys.shift = false;
+      if (c === 'Space') keys.space = false;
+    });
+
+    // =========================================================================
+    // 13. UI WIRING
+    // =========================================================================
+    function renderMapCards() {
+      const grid = document.getElementById('map-grid');
+      grid.innerHTML = '';
+      MAPS.forEach((m, idx) => {
+        const rec = records[m.id];
+        const medal = rec ? getMedal(rec.time, m) : null;
+        const btn = document.createElement('button');
+        btn.className = `map-card ${idx === currentMapIndex ? 'selected' : ''}`;
+        btn.innerHTML = `
+          <div class="map-card-top">
+            <span class="map-title">${m.name}</span>
+            ${medal ? `<span class="badge ${medal.cls}">${medal.name}</span>` : `<span class="badge-none">NO PB</span>`}
+          </div>
+          <div class="map-desc">${m.desc}</div>
+          <div class="map-meta mono">
+            <span style="color:#cbd5e1">PB: <strong style="color:#fff">${rec ? formatTime(rec.time) : '--:--.---'}</strong></span>
+            <span style="color:#fcd34d">G ${m.medals.gold.toFixed(1)}s · S ${m.medals.silver.toFixed(1)}s</span>
+          </div>
+        `;
+        btn.addEventListener('click', () => loadMap(idx));
+        grid.appendChild(btn);
+      });
+    }
+
+    function openMenu() {
+      gameState = 'menu';
+      unlockPointer();
+      renderMapCards();
+      document.getElementById('menu-overlay').classList.remove('hidden');
+      document.getElementById('finish-overlay').classList.add('hidden');
+    }
+    function startPlaying() {
+      audio.init(); audio.resume();
+      gameState = 'playing';
+      document.getElementById('menu-overlay').classList.add('hidden');
+      document.getElementById('finish-overlay').classList.add('hidden');
+      document.getElementById('hud').classList.remove('hidden');
+      requestLock();
+    }
+    function toggleMute() {
+      settings.muted = !settings.muted;
+      document.getElementById('btn-mute').textContent = settings.muted ? '🔇' : '🔊';
+      saveJSON(STORAGE_SETTINGS, settings);
+    }
+
+    document.getElementById('btn-play').addEventListener('click', startPlaying);
+    document.getElementById('btn-settings-play').addEventListener('click', startPlaying);
+    document.getElementById('btn-menu').addEventListener('click', openMenu);
+    document.getElementById('btn-mute').addEventListener('click', toggleMute);
+    document.getElementById('btn-restart').addEventListener('click', () => { resetRun(true); if (gameState === 'playing') requestLock(); });
+    document.getElementById('btn-finish-retry').addEventListener('click', () => { resetRun(true); startPlaying(); });
+    document.getElementById('btn-finish-next').addEventListener('click', () => { loadMap(currentMapIndex + 1); startPlaying(); });
+    document.getElementById('btn-finish-menu').addEventListener('click', openMenu);
+
+    const tabMaps = document.getElementById('tab-maps');
+    const tabSettings = document.getElementById('tab-settings');
+    const panelMaps = document.getElementById('panel-maps');
+    const panelSettings = document.getElementById('panel-settings');
+    tabMaps.addEventListener('click', () => {
+      tabMaps.classList.add('active'); tabSettings.classList.remove('active');
+      panelMaps.classList.remove('hidden'); panelSettings.classList.add('hidden');
+    });
+    tabSettings.addEventListener('click', () => {
+      tabSettings.classList.add('active'); tabMaps.classList.remove('active');
+      panelSettings.classList.remove('hidden'); panelMaps.classList.add('hidden');
+    });
+
+    const setSens = document.getElementById('set-sens');
+    const valSens = document.getElementById('val-sens');
+    setSens.value = settings.sensitivity; valSens.textContent = `${settings.sensitivity.toFixed(2)}x`;
+    setSens.addEventListener('input', () => {
+      settings.sensitivity = parseFloat(setSens.value);
+      valSens.textContent = `${settings.sensitivity.toFixed(2)}x`;
+      saveJSON(STORAGE_SETTINGS, settings);
+    });
+
+    const setFov = document.getElementById('set-fov');
+    const valFov = document.getElementById('val-fov');
+    setFov.value = settings.baseFov; valFov.textContent = `${settings.baseFov}°`;
+    setFov.addEventListener('input', () => {
+      settings.baseFov = parseInt(setFov.value, 10);
+      valFov.textContent = `${settings.baseFov}°`;
+      saveJSON(STORAGE_SETTINGS, settings);
+    });
+
+    const setGhost = document.getElementById('set-ghost');
+    setGhost.checked = settings.showGhost;
+    setGhost.addEventListener('change', () => { settings.showGhost = setGhost.checked; saveJSON(STORAGE_SETTINGS, settings); });
+
+    const setKeys = document.getElementById('set-keys');
+    setKeys.checked = settings.showKeys;
+    document.getElementById('hud-keys').style.display = settings.showKeys ? 'flex' : 'none';
+    setKeys.addEventListener('change', () => {
+      settings.showKeys = setKeys.checked;
+      document.getElementById('hud-keys').style.display = settings.showKeys ? 'flex' : 'none';
+      saveJSON(STORAGE_SETTINGS, settings);
+    });
+
+    document.getElementById('btn-mute').textContent = settings.muted ? '🔇' : '🔊';
+    document.getElementById('btn-clear-times').addEventListener('click', () => {
+      records = {}; activeGhost = null;
+      saveJSON(STORAGE_RECORDS, records);
+      document.getElementById('hud-map-pb').textContent = 'PB: --:--.---';
+      renderMapCards();
+    });
+
+    // =========================================================================
+    // 14. RENDER LOOP, SPEED LINES & HUD
+    // =========================================================================
+    function drawSpeedLines(speed) {
+      const w = slCanvas.width, h = slCanvas.height;
+      slCtx.clearRect(0, 0, w, h);
+      if (speed < 18 || gameState !== 'playing') return;
+      const intensity = Math.min(1, (speed - 18) / 22);
+      const cx = w * 0.5, cy = h * 0.5, maxR = Math.hypot(cx, cy);
+      const t = performance.now() * 0.008;
+      slCtx.save();
+      slCtx.strokeStyle = `rgba(255,255,255,${intensity * 0.24})`;
+      slCtx.lineWidth = 1.4 + intensity * 1.2;
+      for (let i = 0; i < 18; i++) {
+        const ang = (i / 18) * Math.PI * 2 + Math.sin(t + i * 2.7) * 0.04;
+        const inner = maxR * (0.58 - intensity * 0.12 + ((i * 13 + t * 10) % 10) * 0.02);
+        slCtx.beginPath();
+        slCtx.moveTo(cx + Math.cos(ang) * inner, cy + Math.sin(ang) * inner);
+        slCtx.lineTo(cx + Math.cos(ang) * maxR * 1.05, cy + Math.sin(ang) * maxR * 1.05);
+        slCtx.stroke();
+      }
+      slCtx.restore();
+    }
+
+    function updateHUD(speed) {
+      document.getElementById('hud-timer').textContent = formatTime(runTimer);
+      document.getElementById('hud-speed').textContent = speed.toFixed(1);
+      document.getElementById('hud-peak-speed').textContent = peakSpeed.toFixed(1);
+      document.getElementById('hud-speed-bar').style.width = `${Math.min(100, (speed / 42) * 100)}%`;
+      document.getElementById('hud-peak-marker').style.left = `${Math.min(100, (peakSpeed / 42) * 100)}%`;
+
+      const badge = document.getElementById('hud-state-badge');
+      const ring = document.getElementById('crosshair');
+      const dot = document.getElementById('crosshair-dot');
+      const aWrap = document.getElementById('align-bar-wrap');
+      const aFill = document.getElementById('align-fill');
+      const aLabel = document.getElementById('align-label');
+
+      if (currentAlignInfo.show) {
+        aWrap.classList.add('show');
+        const pct = Math.round(currentAlignInfo.score * 100);
+        if (currentAlignInfo.state === 'gold') {
+          aFill.style.width = `${pct}%`; aFill.style.background = '#fbbf24';
+          aLabel.textContent = `ALIGN ${pct}%`; aLabel.style.color = '#fcd34d';
+          ring.style.borderColor = 'rgba(251,191,36,0.9)'; dot.style.background = '#fbbf24';
+        } else if (currentAlignInfo.state === 'aligned') {
+          aFill.style.width = `${pct}%`; aFill.style.background = '#38bdf8';
+          aLabel.textContent = `ALIGN ${pct}%`; aLabel.style.color = '#7dd3fc';
+          ring.style.borderColor = 'rgba(56,189,248,0.85)'; dot.style.background = '#38bdf8';
+        } else {
+          aFill.style.width = '18%'; aFill.style.background = '#f87171';
+          aLabel.textContent = currentAlignInfo.state === 'off' ? 'OFF-ANGLE' : 'FLAT';
+          aLabel.style.color = '#fca5a5';
+          ring.style.borderColor = 'rgba(248,113,113,0.7)'; dot.style.background = '#f87171';
+        }
+      } else {
+        aWrap.classList.remove('show');
+        ring.style.borderColor = 'rgba(255,255,255,0.48)'; dot.style.background = '#ffffff';
+      }
+
+      if (!isGrounded && nearWall && wallKickCooldown <= 0) {
+        badge.textContent = 'WALL KICK'; badge.style.color = '#fb923c';
+      } else if (isSliding) {
+        if (groundIsSlope && currentAlignInfo.score > 0) {
+          badge.textContent = 'SLIDE'; badge.style.color = '#38bdf8';
+        } else if (!groundIsSlope) {
+          badge.textContent = 'SLIDE GLIDE'; badge.style.color = '#2dd4bf';
+        } else {
+          badge.textContent = 'OFF-ANGLE'; badge.style.color = '#f87171';
+        }
+      } else if (!isGrounded) {
+        badge.textContent = coyoteTimer > 0 ? 'COYOTE' : 'AIR';
+        badge.style.color = coyoteTimer > 0 ? '#34d399' : '#7dd3fc';
+      } else if (keys.w !== keys.s && keys.a !== keys.d) {
+        badge.textContent = 'DIAGONAL +41%'; badge.style.color = '#fbbf24';
+      } else {
+        badge.textContent = 'GROUND'; badge.style.color = '#e2e8f0';
+      }
+
+      document.getElementById('key-w').classList.toggle('active', keys.w);
+      document.getElementById('key-a').classList.toggle('active', keys.a);
+      document.getElementById('key-s').classList.toggle('active', keys.s);
+      document.getElementById('key-d').classList.toggle('active', keys.d);
+      document.getElementById('key-shift').classList.toggle('active', keys.shift);
+      document.getElementById('key-space').classList.toggle('active', keys.space);
+    }
+
+    let lastTime = performance.now();
+    let accumulator = 0;
+
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = Math.min(MAX_FRAME_DT, Math.max(0, (now - lastTime) / 1000));
+      lastTime = now;
+
+      if (gameState === 'playing') {
+        if (keys.q) yaw += 2.2 * dt;
+        if (keys.e) yaw -= 2.2 * dt;
+        accumulator += dt;
+        while (accumulator >= FIXED_DT) {
+          stepPhysics(FIXED_DT);
+          accumulator -= FIXED_DT;
+        }
+      }
+
+      if (playerBody) {
+        const p = playerBody.translation();
+        const v = playerBody.linvel();
+        const speed = Math.hypot(v.x, v.z);
+
+        const targetEye = isSliding ? SLIDE_EYE_Y : STAND_EYE_Y;
+        currentEyeY += (targetEye - currentEyeY) * Math.min(1, dt * 16);
+        landingDip *= Math.exp(-dt * 14);
+        fovKick *= Math.exp(-dt * 7);
+
+        let bob = 0;
+        if (isGrounded && !isSliding && speed > 1.5 && gameState === 'playing') {
+          viewBobPhase += dt * Math.min(16, speed * 1.1);
+          bob = Math.sin(viewBobPhase) * 0.036;
+        }
+
+        const strafe = (keys.d ? 1 : 0) - (keys.a ? 1 : 0);
+        const targetRoll = -strafe * (isSliding ? 0.06 : 0.025);
+        currentRoll += (targetRoll - currentRoll) * Math.min(1, dt * 10);
+
+        camera.position.set(p.x, p.y + currentEyeY - landingDip + bob, p.z);
+        camera.rotation.order = 'YXZ';
+        camera.rotation.set(pitch, yaw, currentRoll);
+
+        const targetFov = settings.baseFov + Math.min(28, Math.max(0, (speed - 6) * 0.85)) + fovKick;
+        camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 8);
+        camera.updateProjectionMatrix();
+
+        updateGhost();
+        updateHUD(speed);
+        drawSpeedLines(speed);
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    async function bootstrap() {
+      try {
+        loadingStatus.textContent = 'Initializing Rapier3D WASM...';
+        await RAPIER.init();
+        loadMap(0);
+        loadingScreen.classList.add('hidden');
+        document.getElementById('menu-overlay').classList.remove('hidden');
+        requestAnimationFrame(animate);
+      } catch (err) {
+        showError(err);
+      }
+    }
+    bootstrap();
+  </script>
+</body>
+</html>

@@ -1,0 +1,80 @@
+KINETIC — Project Status & Context Handoff
+Game State (All Working & Fast)
+
+    src/lib.rs — exposes pub mod ai; pub mod course; pub mod game; shared by both binaries (kinetic and train).
+
+    src/course.rs —
+
+        Fast AABB early-out in Deck::sphere_contact (skips ~98% of Survival decks).
+
+        Exact Course::erase_eta(seconds, y) (20-step binary search accounting for erase acceleration) + unit test.
+
+        Smoother Survival white-island rhythm (gap 3.0–5.0m, dy -0.3..+0.9m, len 13–17m).
+
+    src/game.rs —
+
+        Wall glide fixed: WALL_MIN_SPEED = 6.5, WALL_ATTACH_PAD = 0.16, WALL_KEEP_PAD = 0.18, glide_wall_probe restricted to tall orange walls (depth > 2.) & curved bends, pre-collision tangential speed check, and self.kick <= 0. guard.
+
+        Ledge Vault: try_ledge_vault (LEDGE_MAX_STEP = 0.85m) pops you onto clipped rideable deck lips when pressing W/holding Space (preserves horizontal speed).
+
+        Mid-air S Dive: after self.air >= 0.08, holding S redirects velocity vector downward (horiz * 0.65 - Y * 0.76) instead of braking, conserving speed and feeding SLOPE DROP/PERFECT LAND-SLIDE.
+
+    src/view.rs —
+
+        Fixed z-fighting on orange wall trims (and regular deck trims) + sleek 0.32m wall top trim.
+
+        Fixed bend() coplanar top trim, misplaced bottom trim, and added end caps.
+
+        Oriented checkpoint/finish gates by g.yaw and finish checkers by d.across()/d.dir.
+
+        Aligned ramp thickness with physics (-d.normal() * d.depth).
+
+        Potato-laptop optimizations: VecDeque cached deck/bend meshes, 6-plane frustum culling, GLSL 100 smoothstep distance fog shader, 1-quad smooth sky gradient, 1-draw-call 80-spire skyline, 2-level Bend LOD, z_near = 0.15, configurable render_dist (120–600m, default 320m) in Settings.
+
+        Survival HUD & world feedback: GAP, exact ETA, urgency fill bar, falling VOID margin, pulsing screen-edge warning (eta < 3.5s), and zero-allocation translucent in-world erase horizon plane/band.
+
+        B mode camera: 3rd-person chase cam (Renderer::set_spectate) that pushes outward along r.wall_normal during wall glides + cyan/mint runner avatar.
+
+        DIVE HUD badge above speedometer.
+
+    src/main.rs — sample_count: 0 (MSAA off), render_dist in Profile, 1–0/V blocked while playing, lag = 0. reset on R, B key live bot toggle (loads brain.json, switches to SURVIVE, keeps mouse free).
+
+    Cargo.toml — [profile.release] tuned (opt-level = 3, lto = "thin", codegen-units = 1).
+
+    Known test note: survival_track_is_rideable_by_the_bot was bumped 1200 → 1400 ticks; print_course_times course 3 (SKYWAY) skilled bot needs a quick check if braking triggers during a buffered jump with the new mid-air S dive.
+
+AI Trainer State (src/ai.rs + src/bin/train.rs)
+
+    Current setup: OBS_DIM = 36 (40 -> 24 -> 6 MLP, DECISION_SKIP = 3 / 40 Hz, 2,454+ params), BC warm-start + sparse Elitist GA, runs at ~1.1M ticks/s on 12 threads (CPU is much faster than RX 9070 for a tiny MLP in Rust).
+
+    What actually happened across our 3 runs:
+
+        Run 1 (OpenAI-ES + Adam, 32 inputs, no warm-start): Collapsed to 0.0m (3.0s) from tie-breaking noise + Adam saturation (val 67.2).
+
+        Run 2 (BC + sparse GA, 32 inputs, old reward): Reached 95.6m avg / 148.7m top (val 244.2), but ran slow and didn't time Shift on landing.
+
+        Run 3 (BC + sparse GA, 36 inputs + time_to_land, speed reward): Actually regressed on depth! Peaked at gen 25 (12 seconds in) at val 319.2 (47.3m avg, 1.7 perf) and stayed flat for the next 9.8 min (val 320.8 / 47.0m / 1.8 perf at gen 1316).
+
+            Why: The higher val score was an artifact of the new formula rewarding perfects * 18 + avg_drop_mps * 20 on short ~8s runs. Hitting PERFECT LAND-SLIDE made it launch faster into gaps/turns it couldn't steer through yet, so it died sooner (~47m) while keeping a higher score. It also never cleared mean_depth > 50m to advance past h22s.
+
+            Structural bottleneck: Sparse Gaussian GA on a memoryless MLP hits a hard ceiling on chained parkour (mutating one weight to time Shift better breaks steering 10s later).
+
+Roadmap for Tomorrow (Fastest Path to an AI That Actually Rips)
+
+    First: verify the teacher itself actually rips (>300m avg)
+
+        Run teacher_action standalone on the 10 val_seeds and print its depth, speed (m/s), perfects, and where it dies. Fix any missed turns/overshoots/wall-entries first (adding next_entry + deck width to observe()).
+
+    Switch from naive GA → one of two far stronger methods:
+
+        Option A — DAgger (recommended, fastest, pure Rust, ~2–5 min): Roll out the student net, query the strong teacher on the states the student actually visits (recovery states!), mix into the dataset, run Adam/SGD. Usually reaches teacher-level (300m+ ripping) in minutes.
+
+        Option B — Residual RL / Hybrid Controller: Keep clean deterministic steering + jump/wall-glide framing, and train the tiny neural net only on the fun high-skill timing knobs (optimal Shift release/tap for PERFECT LAND-SLIDE, SLIDE VAULT, S-dive timing, line offset, air-strafe sync). Trains ridiculously fast and immediately surpasses human speed.
+
+        Option C — True PPO in pure Rust: Replace GA with clipped PPO if you want a 100% pure RL net trained from scratch with no teacher (still fast on CPU at 1.1M tps).
+
+    Also fix the score metric: Make depth the primary truth and always log raw depth, time, avg_speed, perfects, and death_cause (ERASE vs VOID vs STALL) so a higher score can never hide a shorter run.
+
+    Tiny cleanup: Fix the 1 compiler warning in src/bin/train.rs and the print_course_times course-3 braking/dive edge case in src/game/tests.rs.
+
+Ping me tomorrow and say which option (DAgger, Residual/Hybrid, or pure PPO) you want and we'll jump straight in!

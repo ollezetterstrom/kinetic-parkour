@@ -1,0 +1,160 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build (${{ matrix.label }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: linux-x86_64
+            os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            bin: kinetic
+            archive: Kinetic-linux-x86_64.tar.gz
+          - label: windows-x86_64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            bin: kinetic.exe
+            archive: Kinetic-windows-x86_64.zip
+          - label: macos-arm64
+            os: macos-latest
+            target: aarch64-apple-darwin
+            bin: kinetic
+            archive: Kinetic-macos-arm64.zip
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Install Linux audio dependencies
+        if: matrix.os == 'ubuntu-latest'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config
+
+      - name: Build release binary
+        run: cargo build --release --bin kinetic --target ${{ matrix.target }}
+
+      - name: Package (Linux)
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        run: |
+          mkdir -p dist/Kinetic/assets/textures
+          cp target/${{ matrix.target }}/release/${{ matrix.bin }} dist/Kinetic/kinetic
+          chmod +x dist/Kinetic/kinetic
+          cp brain.json README.md dist/Kinetic/
+          cp assets/textures/deck_top.png dist/Kinetic/assets/textures/
+          tar -C dist -czf ${{ matrix.archive }} Kinetic
+
+      - name: Package (Windows)
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist/Kinetic/assets/textures | Out-Null
+          Copy-Item "target/${{ matrix.target }}/release/${{ matrix.bin }}" "dist/Kinetic/kinetic.exe"
+          Copy-Item "brain.json","README.md" "dist/Kinetic/"
+          Copy-Item "assets/textures/deck_top.png" "dist/Kinetic/assets/textures/"
+          Compress-Archive -Path "dist/Kinetic/*" -DestinationPath "${{ matrix.archive }}" -Force
+
+      - name: Package (macOS ARM64 .app bundle)
+        if: matrix.os == 'macos-latest'
+        shell: bash
+        run: |
+          PKG="dist/Kinetic-macos-arm64"
+          APP="$PKG/Kinetic.app"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/assets/textures"
+          cp target/${{ matrix.target }}/release/${{ matrix.bin }} "$APP/Contents/MacOS/kinetic"
+          chmod +x "$APP/Contents/MacOS/kinetic"
+          file "$APP/Contents/MacOS/kinetic"
+          cp brain.json "$APP/Contents/Resources/"
+          cp assets/textures/deck_top.png "$APP/Contents/Resources/assets/textures/"
+          cp README.md "$PKG/README.md"
+          cat > "$APP/Contents/Info.plist" <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleName</key>
+            <string>Kinetic</string>
+            <key>CFBundleDisplayName</key>
+            <string>Kinetic</string>
+            <key>CFBundleIdentifier</key>
+            <string>com.ollezetterstrom.kinetic</string>
+            <key>CFBundleVersion</key>
+            <string>0.1.0</string>
+            <key>CFBundleShortVersionString</key>
+            <string>0.1.0</string>
+            <key>CFBundleExecutable</key>
+            <string>kinetic</string>
+            <key>CFBundlePackageType</key>
+            <string>APPL</string>
+            <key>LSMinimumSystemVersion</key>
+            <string>11.0</string>
+            <key>NSHighResolutionCapable</key>
+            <true/>
+          </dict>
+          </plist>
+          PLIST
+          codesign --force --deep --sign - "$APP"
+          ditto -c -k --sequesterRsrc --keepParent "$PKG" "${{ matrix.archive }}"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.archive }}
+          path: ${{ matrix.archive }}
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - name: Download all built archives
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Verify release files
+        run: ls -lh artifacts/
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "Kinetic ${{ github.ref_name }}"
+          generate_release_notes: true
+          body: |
+            Download the archive for your platform, extract it, and play!
+
+            | Platform | Download | How to launch |
+            | --- | --- | --- |
+            | **Windows (x64)** | `Kinetic-windows-x86_64.zip` | Unzip and double-click `kinetic.exe` |
+            | **Linux (x64)** | `Kinetic-linux-x86_64.tar.gz` | Extract and run `./Kinetic/kinetic` |
+            | **macOS (Apple Silicon / ARM64)** | `Kinetic-macos-arm64.zip` | Unzip and open `Kinetic.app` |
+
+            > **macOS note:** Because the app isn't Apple-notarized, on first launch macOS may show a warning. Right-click `Kinetic.app` → **Open** (or run `xattr -dr com.apple.quarantine Kinetic.app`).
+            > **Windows note:** If SmartScreen appears, click **More info → Run anyway**.
+
+            ### Quick Controls
+            - **1–9 / 0 / V** to pick a course (`V` = Survival) → **Enter** to play
+            - **WASD** Move · **Space** Jump · **Shift** Slide / Wall Glide · **B** Watch the trained AI play Survival
+            - **M** Mute · **R** Restart · **Esc** Pause
+          files: |
+            artifacts/Kinetic-linux-x86_64.tar.gz
+            artifacts/Kinetic-windows-x86_64.zip
+            artifacts/Kinetic-macos-arm64.zip
